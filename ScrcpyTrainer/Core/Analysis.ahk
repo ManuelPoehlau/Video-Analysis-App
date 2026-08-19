@@ -82,6 +82,13 @@ AnalysisSessionChanged(*)
     LoadAnalysisClips()
 
     LoadAnalysisMarkers()
+
+
+    ; Session-Video automatisch laden - startet pausiert am Anfang
+    videoPath := GetAnalysisSessionVideoPath()
+
+    if(videoPath != "")
+        PlayerLoadVideo(videoPath, , true)
 }
 
 
@@ -153,9 +160,11 @@ LoadAnalysisMarkers()
     global analysisMarkerLV
     global analysisSelectedSessionFolder
     global analysisMarkerTimes
+    global analysisMarkerEventTimes
 
 
     analysisMarkerTimes := []
+    analysisMarkerEventTimes := []
 
 
     markerFile :=
@@ -164,7 +173,17 @@ LoadAnalysisMarkers()
 
 
     if(!FileExist(markerFile))
+    {
+        UpdateAnalysisTimelineMarkers()
         return
+    }
+
+
+    ; Delay/Buffer der Aufnahme: Eventzeit im Video = Markerzeit - Delay - Buffer
+    metaFile := analysisSelectedSessionFolder "\session_meta.ini"
+
+    delay := Integer(IniRead(metaFile, "Meta", "Delay", 5))
+    buffer := Integer(IniRead(metaFile, "Meta", "Buffer", 3))
 
 
 
@@ -193,7 +212,16 @@ LoadAnalysisMarkers()
                 "Marker " parts[1] " (" parts[2] "s)"
             )
 
-            analysisMarkerTimes.Push(Integer(parts[2]))
+            markerTime := Integer(parts[2])
+
+            analysisMarkerTimes.Push(markerTime)
+
+            eventTime := markerTime - delay - buffer
+
+            if(eventTime < 0)
+                eventTime := 0
+
+            analysisMarkerEventTimes.Push(eventTime)
         }
         else
         {
@@ -203,8 +231,12 @@ LoadAnalysisMarkers()
             )
 
             analysisMarkerTimes.Push(0)
+            analysisMarkerEventTimes.Push(0)
         }
     }
+
+
+    UpdateAnalysisTimelineMarkers()
 }
 
 
@@ -342,22 +374,23 @@ ExportSelectedMarkers(ctrl := "", info := "")
 
 ; ============================================================
 ; Volle Session-Videodatei ermitteln
-; (bevorzugt die scrubbare mp4, sonst die rohe mkv)
+; (die rohe session.mkv wird direkt analysiert; die scrubbare
+;  mp4 ist nur noch Fallback, falls die mkv fehlt)
 ; ============================================================
 
 GetAnalysisSessionVideoPath()
 {
     global analysisSelectedSessionFolder
 
-    scrubPath := analysisSelectedSessionFolder "\session_scrub.mp4"
-
-    if(FileExist(scrubPath))
-        return scrubPath
-
     rawPath := analysisSelectedSessionFolder "\session.mkv"
 
     if(FileExist(rawPath))
         return rawPath
+
+    scrubPath := analysisSelectedSessionFolder "\session_scrub.mp4"
+
+    if(FileExist(scrubPath))
+        return scrubPath
 
     return ""
 }
@@ -366,13 +399,15 @@ GetAnalysisSessionVideoPath()
 
 ; ============================================================
 ; Marker per Doppelklick: Player springt zur Wurfposition
+; (echtes Seek im bereits geladenen Video statt loadfile)
 ; ============================================================
 
 AnalysisMarkerDoubleClicked(ctrl := "", rowNum := "")
 {
     global analysisMarkerLV
-    global analysisMarkerTimes
+    global analysisMarkerEventTimes
     global analysisSelectedSessionFolder
+    global analysisPlayerLoadedPath
 
 
     row := analysisMarkerLV.GetNext(0)
@@ -388,24 +423,16 @@ AnalysisMarkerDoubleClicked(ctrl := "", rowNum := "")
 
     if(videoPath = "")
     {
-        MsgBox("Keine Session-Videodatei gefunden (session_scrub.mp4 / session.mkv).")
+        MsgBox("Keine Session-Videodatei gefunden (session.mkv / session_scrub.mp4).")
         return
     }
 
 
-    markerTime := analysisMarkerTimes[row]
-
-    metaFile := analysisSelectedSessionFolder "\session_meta.ini"
-
-    delay := Integer(IniRead(metaFile, "Meta", "Delay", 5))
-    buffer := Integer(IniRead(metaFile, "Meta", "Buffer", 3))
+    eventTime := analysisMarkerEventTimes[row]
 
 
-    eventTime := markerTime - delay - buffer
-
-    if(eventTime < 0)
-        eventTime := 0
-
-
-    LoadClipInPlayer(videoPath, eventTime)
+    if(videoPath = analysisPlayerLoadedPath)
+        PlayerSeek(eventTime)
+    else
+        PlayerLoadVideo(videoPath, eventTime, true)
 }
