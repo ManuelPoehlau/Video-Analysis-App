@@ -1,0 +1,1 @@
+[server] WARN: Camera capture failed: frame 3953
