@@ -209,7 +209,7 @@ BuildCaptureConfig(deviceSerial)
     }
 
     if (orientationDDL.Text = "Portrait")
-        args .= "captureOrientation=90"
+        args .= " captureOrientation=90"
 
     return args
 }
