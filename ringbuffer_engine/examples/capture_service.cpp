@@ -12,6 +12,7 @@
 // Kommandos (Named Pipe \\.\pipe\ScrcpyDartTrainerCapture):
 //   CONFIGURE key=value key=value ...   - Quelle VOR dem naechsten START setzen
 //     source=camera|display  (Default: camera)
+//     deviceSerial=<adb-device-id>
 //     cameraId=<id>          (z.B. "1"; hat Vorrang vor cameraFacing)
 //     cameraFacing=<back|front>
 //     cameraSize=<WxH>       (z.B. "1280x720")
@@ -52,6 +53,9 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
+#include <cstdlib>
+#include <cctype>
 
 #include "CaptureSession.h"
 #include "ScrcpyCaptureSink.hpp"
@@ -80,6 +84,7 @@ struct ServiceState {
     std::mutex mutex;
     std::unique_ptr<CaptureSession> session;
     std::unique_ptr<ScrcpyCaptureSink> sink;
+
     // Lebt pro Session (wird bei jedem START neu gebaut, wenn record=1).
     // Muss die Quelle ueberleben - deshalb wird die alte Session in
     // handleStart() explizit VOR dem Recorder abgebaut.
@@ -87,6 +92,16 @@ struct ServiceState {
 
     // Zuletzt per CONFIGURE gesetzte Werte, mit sinnvollen Defaults.
     std::string cfgSource = "camera";
+
+    // Explizite ADB-Geraete-ID.
+    //
+    // Beispiele:
+    //   USB:  R58XXXXXXXXXXXX
+    //   WLAN: 192.168.3.112:37053
+    //
+    // Leer = adb verwendet das Standard-/einzige Geraet.
+    std::string cfgDeviceSerial;
+
     std::string cfgCameraId;
     std::string cfgCameraFacing = "back";
     std::string cfgCameraSize = "1280x720";
@@ -125,13 +140,19 @@ std::wstring utf8ToWstring(const std::string& s) {
 std::string handleConfigure(ServiceState& state, const std::string& args) {
     // recordPath darf Leerzeichen enthalten (Windows-Pfade) und wird deshalb
     // als "Rest der Zeile ab recordPath=" gelesen - muss also der letzte
-    // Parameter sein. Alle anderen Parameter sind Leerzeichen-frei.
+    // Parameter sein.
     std::string remainingArgs = args;
     const std::string kRecordPathKey = "recordPath=";
+
     auto pathPos = remainingArgs.find(kRecordPathKey);
     if (pathPos != std::string::npos) {
         std::string path = remainingArgs.substr(pathPos + kRecordPathKey.size());
-        while (!path.empty() && (path.back() == ' ' || path.back() == '\r')) path.pop_back();
+
+        while (!path.empty() &&
+               (path.back() == ' ' || path.back() == '\r')) {
+            path.pop_back();
+        }
+
         state.cfgRecordPath = path;
         remainingArgs.erase(pathPos);
     }
@@ -140,16 +161,45 @@ std::string handleConfigure(ServiceState& state, const std::string& args) {
         std::string key, value;
         if (!splitKeyValue(token, key, value)) continue;
 
-        if (key == "source") state.cfgSource = value;
-        else if (key == "cameraId") state.cfgCameraId = value;
-        else if (key == "cameraFacing") state.cfgCameraFacing = value;
-        else if (key == "cameraSize") state.cfgCameraSize = value;
-        else if (key == "cameraFps") state.cfgCameraFps = std::atoi(value.c_str());
-        else if (key == "cameraHighSpeed") state.cfgCameraHighSpeed = (value == "1" || value == "true");
-        else if (key == "maxSize") state.cfgMaxSize = std::atoi(value.c_str());
-        else if (key == "captureOrientation") state.cfgCaptureOrientation = std::atoi(value.c_str());
-        else if (key == "record") state.cfgRecord = (value == "1" || value == "true");
+        if (key == "source") {
+            state.cfgSource = value;
+        }
+        else if (key == "deviceSerial") {
+            state.cfgDeviceSerial = value;
+        }
+        else if (key == "cameraId") {
+            state.cfgCameraId = value;
+        }
+        else if (key == "cameraFacing") {
+            state.cfgCameraFacing = value;
+        }
+        else if (key == "cameraSize") {
+            state.cfgCameraSize = value;
+        }
+        else if (key == "cameraFps") {
+            state.cfgCameraFps = std::atoi(value.c_str());
+        }
+        else if (key == "cameraHighSpeed") {
+            state.cfgCameraHighSpeed =
+                (value == "1" || value == "true");
+        }
+        else if (key == "maxSize") {
+            state.cfgMaxSize = std::atoi(value.c_str());
+        }
+        else if (key == "captureOrientation") {
+            state.cfgCaptureOrientation = std::atoi(value.c_str());
+        }
+        else if (key == "record") {
+            state.cfgRecord =
+                (value == "1" || value == "true");
+        }
     }
+
+    std::cout << "CONFIGURE: "
+              << "source=" << state.cfgSource
+              << " deviceSerial=" << state.cfgDeviceSerial
+              << "\n";
+
     return "OK CONFIGURED";
 }
 
@@ -161,168 +211,297 @@ std::string handleStart(ServiceState& state) {
     }
 
     ScrcpyStreamSource::Config sourceConfig;
+
     sourceConfig.serverJarPath = state.serverJarPath;
     sourceConfig.scrcpyVersion = state.scrcpyVersion;
-    sourceConfig.adbPath = state.adbPathBase; // ggf. leer -> ScrcpyStreamSource nutzt PATH-Default
+    sourceConfig.adbPath = state.adbPathBase;
+
+    // NEU:
+    // Explizites ADB-Geraet an die Scrcpy-Quelle weiterreichen.
+    //
+    // Leer = bisheriges Verhalten:
+    // adb verwendet das einzige/default Geraet.
+    sourceConfig.deviceSerial = state.cfgDeviceSerial;
+
     sourceConfig.captureOrientation = state.cfgCaptureOrientation;
 
     if (state.cfgSource == "camera") {
         sourceConfig.videoSource = "camera";
+
         if (!state.cfgCameraId.empty()) {
             sourceConfig.cameraId = state.cfgCameraId;
-        } else {
+        }
+        else {
             sourceConfig.cameraFacing = state.cfgCameraFacing;
         }
+
         sourceConfig.cameraSize = state.cfgCameraSize;
         sourceConfig.cameraFps = state.cfgCameraFps;
         sourceConfig.cameraHighSpeed = state.cfgCameraHighSpeed;
         sourceConfig.maxSize = 0;
-    } else {
+    }
+    else {
         sourceConfig.videoSource = "display";
         sourceConfig.maxSize = state.cfgMaxSize;
     }
+
     sourceConfig.acceptTimeoutMs = 15000;
 
-    // Neue Session ersetzt eine evtl. vorherige (bereits gestoppte) -
-    // dadurch kann sich die Quelle von Start zu Start aendern. Die alte
-    // Session zuerst abbauen, weil ihre Quelle noch einen Zeiger auf den
-    // alten Recorder (StreamTap) haelt.
+    // Neue Session ersetzt eine evtl. vorherige (bereits gestoppte).
+    // Dadurch kann sich die Quelle von Start zu Start aendern.
+    //
+    // Die alte Session zuerst abbauen, weil ihre Quelle noch einen Zeiger
+    // auf den alten Recorder (StreamTap) haelt.
     state.session.reset();
     state.recorder.reset();
 
-    auto source = std::make_unique<ScrcpyStreamSource>(sourceConfig);
+    auto source =
+        std::make_unique<ScrcpyStreamSource>(sourceConfig);
+
     if (state.cfgRecord && !state.cfgRecordPath.empty()) {
-        // Aufnahme startet/stoppt atomar mit der Session: der Recorder
-        // haengt als passiver Byte-Tap VOR dem Decoder an der Quelle und
-        // sieht damit garantiert denselben Stream ab dem ersten Keyframe.
-        state.recorder = std::make_unique<SessionRecorder>(state.cfgRecordPath);
+        // Aufnahme startet/stoppt atomar mit der Session:
+        // Der Recorder haengt als passiver Byte-Tap VOR dem Decoder
+        // an der Quelle und sieht damit garantiert denselben Stream
+        // ab dem ersten Keyframe.
+        state.recorder =
+            std::make_unique<SessionRecorder>(state.cfgRecordPath);
+
         source->setStreamTap(state.recorder.get());
-        std::cout << "Aufnahme konfiguriert: " << state.cfgRecordPath << "\n";
+
+        std::cout << "Aufnahme konfiguriert: "
+                  << state.cfgRecordPath << "\n";
     }
 
-    state.sink = std::make_unique<ScrcpyCaptureSink>(*state.engine);
-    state.session = std::make_unique<CaptureSession>(std::move(source), *state.sink);
+    state.sink =
+        std::make_unique<ScrcpyCaptureSink>(*state.engine);
 
-    // WICHTIG: engine_/playback_ leben ueber die gesamte Prozesslaufzeit
-    // (nicht pro Session neu angelegt). War der Viewer beim vorherigen
-    // STOP noch pausiert (z.B. Space beim Wurf-Review, ohne danach
-    // manuell zurueck auf Live zu gehen), steht die RingBufferEngine
-    // noch auf setAcceptingFrames(false) - neue Frames der naechsten
-    // Session wuerden sonst stillschweigend verworfen und der Viewer
-    // bliebe auf dem letzten Bild der vorherigen Session eingefroren.
-    // Ein neuer Trainingsstart soll deshalb immer garantiert wieder live
-    // beginnen, unabhaengig vom vorherigen Viewer-Zustand.
+    state.session =
+        std::make_unique<CaptureSession>(
+            std::move(source),
+            *state.sink);
+
+    // WICHTIG:
+    // engine_/playback_ leben ueber die gesamte Prozesslaufzeit
+    // (nicht pro Session neu angelegt).
+    //
+    // War der Viewer beim vorherigen STOP noch pausiert, muss die
+    // RingBufferEngine fuer den neuen Trainingsstart wieder Frames
+    // akzeptieren.
     state.playback->returnToLive();
 
     bool ok = state.session->start();
-    return ok ? "OK STARTED" : "ERR START_FAILED";
+
+    return ok
+        ? "OK STARTED"
+        : "ERR START_FAILED";
 }
 
 std::string handleStop(ServiceState& state) {
     std::lock_guard<std::mutex> lock(state.mutex);
+
     if (state.session) {
-        // stop() joint den Capture-Thread; dabei laeuft onStreamEnd() des
-        // Recorders durch (Writer-Thread beenden, MKV finalisieren). Die
-        // Antwort geht also erst raus, wenn die Datei fertig ist - AHK darf
-        // danach sofort ffmpeg auf der session.mkv starten.
+        // stop() joint den Capture-Thread.
+        // Dabei laeuft onStreamEnd() des Recorders durch und die
+        // MKV-Datei wird finalisiert.
         state.session->stop();
     }
+
     std::ostringstream oss;
     oss << "OK STOPPED";
+
     if (state.recorder) {
         if (state.recorder->failed()) {
             oss << " recordError=1";
         }
-        oss << " recordedBytes=" << state.recorder->bytesWritten();
+
+        oss << " recordedBytes="
+            << state.recorder->bytesWritten();
     }
+
     return oss.str();
 }
 
 std::string handleStatus(ServiceState& state) {
     std::lock_guard<std::mutex> lock(state.mutex);
-    bool running = state.session && state.session->isRunning();
+
+    bool running =
+        state.session && state.session->isRunning();
+
     std::ostringstream oss;
-    oss << "OK " << (running ? "RUNNING" : "STOPPED")
+
+    oss << "OK "
+        << (running ? "RUNNING" : "STOPPED")
         << " frames=" << state.engine->availableFrames()
         << " capacity=" << state.engine->capacity()
         << " latestSeq=" << state.engine->latestSequence();
+
     if (state.recorder) {
-        oss << " recording=" << ((running && !state.recorder->failed()) ? 1 : 0)
-            << " recordedBytes=" << state.recorder->bytesWritten();
+        oss << " recording="
+            << ((running && !state.recorder->failed()) ? 1 : 0)
+            << " recordedBytes="
+            << state.recorder->bytesWritten();
     }
+
     return oss.str();
 }
 
 std::string handleCurrentSeq(ServiceState& state) {
-    return "OK " + std::to_string(state.engine->latestSequence());
+    return "OK " +
+           std::to_string(state.engine->latestSequence());
 }
 
-std::string handleSetDelayFrames(ServiceState& state, const std::string& args) {
+std::string handleSetDelayFrames(
+    ServiceState& state,
+    const std::string& args)
+{
     try {
-        const uint64_t delayFrames = std::stoull(args);
-        std::cout << "SET_DELAY_FRAMES received: " << delayFrames << "\n";
+        const uint64_t delayFrames =
+            std::stoull(args);
+
+        std::cout
+            << "SET_DELAY_FRAMES received: "
+            << delayFrames << "\n";
+
         state.playback->setDelayFrames(delayFrames);
-        return "OK DELAY_FRAMES=" + std::to_string(delayFrames);
-    } catch (...) {
+
+        return "OK DELAY_FRAMES=" +
+               std::to_string(delayFrames);
+    }
+    catch (...) {
         return "ERR INVALID_DELAY_FRAMES";
     }
 }
 
-std::string handleSetWindowMode(ServiceState& state, const std::string& args) {
-    if (args == "normal") state.viewer->setWindowMode(rbe::ViewerWindowMode::Normal);
-    else if (args == "maximized") state.viewer->setWindowMode(rbe::ViewerWindowMode::Maximized);
-    else if (args == "fullscreen") state.viewer->setWindowMode(rbe::ViewerWindowMode::Fullscreen);
-    else return "ERR INVALID_WINDOW_MODE";
+std::string handleSetWindowMode(
+    ServiceState& state,
+    const std::string& args)
+{
+    if (args == "normal") {
+        state.viewer->setWindowMode(
+            rbe::ViewerWindowMode::Normal);
+    }
+    else if (args == "maximized") {
+        state.viewer->setWindowMode(
+            rbe::ViewerWindowMode::Maximized);
+    }
+    else if (args == "fullscreen") {
+        state.viewer->setWindowMode(
+            rbe::ViewerWindowMode::Fullscreen);
+    }
+    else {
+        return "ERR INVALID_WINDOW_MODE";
+    }
+
     return "OK WINDOW_MODE=" + args;
 }
 
-std::string handleSetAlwaysOnTop(ServiceState& state, const std::string& args) {
-    if (args == "0") state.viewer->setAlwaysOnTop(false);
-    else if (args == "1") state.viewer->setAlwaysOnTop(true);
-    else return "ERR INVALID_ALWAYS_ON_TOP";
+std::string handleSetAlwaysOnTop(
+    ServiceState& state,
+    const std::string& args)
+{
+    if (args == "0") {
+        state.viewer->setAlwaysOnTop(false);
+    }
+    else if (args == "1") {
+        state.viewer->setAlwaysOnTop(true);
+    }
+    else {
+        return "ERR INVALID_ALWAYS_ON_TOP";
+    }
+
     return "OK ALWAYS_ON_TOP=" + args;
 }
 
-std::string handleCommand(const std::string& line, ServiceState& state) {
+std::string handleCommand(
+    const std::string& line,
+    ServiceState& state)
+{
     std::istringstream iss(line);
+
     std::string cmd;
     iss >> cmd;
-    for (auto& c : cmd) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+    for (auto& c : cmd) {
+        c = static_cast<char>(
+            std::toupper(
+                static_cast<unsigned char>(c)));
+    }
 
     std::string rest;
     std::getline(iss, rest);
-    if (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
 
-    if (cmd == "CONFIGURE") return handleConfigure(state, rest);
-    if (cmd == "START") return handleStart(state);
-    if (cmd == "STOP") return handleStop(state);
-    if (cmd == "STATUS") return handleStatus(state);
-    if (cmd == "CURRENT_SEQ") return handleCurrentSeq(state);
-    if (cmd == "SET_DELAY_FRAMES") return handleSetDelayFrames(state, rest);
-    if (cmd == "SET_WINDOW_MODE") return handleSetWindowMode(state, rest);
-    if (cmd == "SET_ALWAYS_ON_TOP") return handleSetAlwaysOnTop(state, rest);
-    if (cmd.empty()) return "ERR EMPTY_COMMAND";
+    if (!rest.empty() && rest.front() == ' ') {
+        rest.erase(0, 1);
+    }
+
+    if (cmd == "CONFIGURE") {
+        return handleConfigure(state, rest);
+    }
+
+    if (cmd == "START") {
+        return handleStart(state);
+    }
+
+    if (cmd == "STOP") {
+        return handleStop(state);
+    }
+
+    if (cmd == "STATUS") {
+        return handleStatus(state);
+    }
+
+    if (cmd == "CURRENT_SEQ") {
+        return handleCurrentSeq(state);
+    }
+
+    if (cmd == "SET_DELAY_FRAMES") {
+        return handleSetDelayFrames(state, rest);
+    }
+
+    if (cmd == "SET_WINDOW_MODE") {
+        return handleSetWindowMode(state, rest);
+    }
+
+    if (cmd == "SET_ALWAYS_ON_TOP") {
+        return handleSetAlwaysOnTop(state, rest);
+    }
+
+    if (cmd.empty()) {
+        return "ERR EMPTY_COMMAND";
+    }
+
     return "ERR UNKNOWN_COMMAND";
 }
 
-// Laeuft komplett auf dem Hintergrund-Thread: nimmt Verbindungen entgegen,
-// verarbeitet Kommandos, bis der Prozess beendet wird.
+// Laeuft komplett auf dem Hintergrund-Thread:
+// nimmt Verbindungen entgegen, verarbeitet Kommandos,
+// bis der Prozess beendet wird.
 void ipcThreadMain(ServiceState* state) {
     while (true) {
         HANDLE pipe = CreateNamedPipeW(
             kPipeName,
             PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-            1, 4096, 4096, 0, nullptr);
+            PIPE_TYPE_MESSAGE |
+            PIPE_READMODE_MESSAGE |
+            PIPE_WAIT,
+            1,
+            4096,
+            4096,
+            0,
+            nullptr);
 
         if (pipe == INVALID_HANDLE_VALUE) {
-            std::cerr << "CreateNamedPipeW fehlgeschlagen: " << GetLastError() << "\n";
+            std::cerr
+                << "CreateNamedPipeW fehlgeschlagen: "
+                << GetLastError() << "\n";
             return;
         }
 
-        BOOL connected = ConnectNamedPipe(pipe, nullptr)
-                              ? TRUE
-                              : (GetLastError() == ERROR_PIPE_CONNECTED);
+        BOOL connected =
+            ConnectNamedPipe(pipe, nullptr)
+                ? TRUE
+                : (GetLastError() == ERROR_PIPE_CONNECTED);
+
         if (!connected) {
             CloseHandle(pipe);
             continue;
@@ -336,28 +515,53 @@ void ipcThreadMain(ServiceState* state) {
 
         while (clientAlive) {
             DWORD bytesRead = 0;
-            BOOL ok = ReadFile(pipe, chunk, sizeof(chunk), &bytesRead, nullptr);
+
+            BOOL ok = ReadFile(
+                pipe,
+                chunk,
+                sizeof(chunk),
+                &bytesRead,
+                nullptr);
+
             if (!ok || bytesRead == 0) {
                 clientAlive = false;
                 break;
             }
+
             buffer.append(chunk, bytesRead);
 
             size_t pos;
-            while ((pos = buffer.find('\n')) != std::string::npos) {
-                std::string line = buffer.substr(0, pos);
-                buffer.erase(0, pos + 1);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
 
-                std::string response = handleCommand(line, *state) + "\n";
+            while ((pos = buffer.find('\n'))
+                   != std::string::npos) {
+
+                std::string line =
+                    buffer.substr(0, pos);
+
+                buffer.erase(0, pos + 1);
+
+                if (!line.empty() &&
+                    line.back() == '\r') {
+                    line.pop_back();
+                }
+
+                std::string response =
+                    handleCommand(line, *state) + "\n";
 
                 DWORD written = 0;
-                WriteFile(pipe, response.data(), static_cast<DWORD>(response.size()),
-                          &written, nullptr);
+
+                WriteFile(
+                    pipe,
+                    response.data(),
+                    static_cast<DWORD>(
+                        response.size()),
+                    &written,
+                    nullptr);
             }
         }
 
         std::cout << "AHK getrennt.\n";
+
         DisconnectNamedPipe(pipe);
         CloseHandle(pipe);
     }
@@ -367,54 +571,98 @@ void ipcThreadMain(ServiceState* state) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "Aufruf: rbe_capture_service.exe <scrcpy-server-Pfad> <scrcpyVersion>\n";
+        std::cerr
+            << "Aufruf: rbe_capture_service.exe "
+               "<scrcpy-server-Pfad> <scrcpyVersion>\n";
         return 1;
     }
 
     std::string serverJarPathUtf8 = argv[1];
 
     ServiceState state;
-    state.serverJarPath = utf8ToWstring(serverJarPathUtf8);
+
+    state.serverJarPath =
+        utf8ToWstring(serverJarPathUtf8);
+
     state.scrcpyVersion = argv[2];
 
     {
         fs::path serverPath(serverJarPathUtf8);
-        fs::path candidateAdb = serverPath.parent_path() / "adb.exe";
+        fs::path candidateAdb =
+            serverPath.parent_path() / "adb.exe";
+
         std::error_code ec;
+
         if (fs::exists(candidateAdb, ec)) {
-            state.adbPathBase = candidateAdb.wstring();
-            std::cout << "adb.exe gefunden: " << candidateAdb.string() << "\n";
-        } else {
-            std::cout << "adb.exe nicht neben scrcpy-server gefunden, "
-                         "versuche 'adb.exe' ueber PATH...\n";
+            state.adbPathBase =
+                candidateAdb.wstring();
+
+            std::cout
+                << "adb.exe gefunden: "
+                << candidateAdb.string()
+                << "\n";
+        }
+        else {
+            std::cout
+                << "adb.exe nicht neben scrcpy-server gefunden, "
+                   "versuche 'adb.exe' ueber PATH...\n";
         }
     }
 
     rbe::RingBufferConfig cfg;
+
     cfg.durationSeconds = 25.0;
     cfg.maxExpectedFps = 30;
+
     rbe::RingBufferEngine engine(cfg);
+
     state.engine = &engine;
 
-    std::wcout << L"Capture-Service bereit. Pipe: " << kPipeName << L"\n";
+    std::wcout
+        << L"Capture-Service bereit. Pipe: "
+        << kPipeName << L"\n";
+
     rbe::PlaybackController playback(engine);
     state.playback = &playback;
-    rbe::VideoViewer viewer(playback, "Scrcpy Dart Trainer - Live", 60);
+
+    rbe::VideoViewer viewer(
+        playback,
+        "Scrcpy Dart Trainer - Live",
+        60);
+
     state.viewer = &viewer;
 
-    std::cout << "Kommandos: CONFIGURE, START, STOP, STATUS, CURRENT_SEQ, SET_DELAY_FRAMES, SET_WINDOW_MODE, SET_ALWAYS_ON_TOP\n";
+    std::cout
+        << "Kommandos: CONFIGURE, START, STOP, STATUS, "
+           "CURRENT_SEQ, SET_DELAY_FRAMES, SET_WINDOW_MODE, "
+           "SET_ALWAYS_ON_TOP\n";
 
-    std::thread ipcThread(ipcThreadMain, &state);
-    ipcThread.detach(); // Prozessende raeumt auf; siehe Kommentar oben
+    std::thread ipcThread(
+        ipcThreadMain,
+        &state);
 
-    std::cout << "Viewer: Space=Pause/Live, Links/Rechts=Step, Shift+Links/Rechts=grosser Sprung, Esc=Ende\n";
-    viewer.show(); // blockiert im Hauptthread bis Fenster geschlossen wird
+    ipcThread.detach();
+
+    std::cout
+        << "Viewer: Space=Pause/Live, "
+           "Links/Rechts=Step, "
+           "Shift+Links/Rechts=grosser Sprung, "
+           "Esc=Ende\n";
+
+    viewer.show();
 
     {
-        std::lock_guard<std::mutex> lock(state.mutex);
-        if (state.session) state.session->stop();
+        std::lock_guard<std::mutex> lock(
+            state.mutex);
+
+        if (state.session) {
+            state.session->stop();
+        }
     }
-    std::cout << "Viewer geschlossen, Capture gestoppt.\n";
+
+    std::cout
+        << "Viewer geschlossen, Capture gestoppt.\n";
+
     return 0;
 }
 

@@ -22,6 +22,12 @@ constexpr COLORREF kLineColorNormal = RGB(0, 220, 255);
 constexpr COLORREF kAngleLegColorNormal = RGB(255, 90, 220);
 constexpr COLORREF kAngleArcColorNormal = RGB(255, 220, 0);
 
+// Before/After-Vergleich (siehe AnalysisAngle::hasPreviousVersion): die
+// eingefrorene "Before"-Geometrie wird immer in diesem gedimmten Grauton
+// gezeichnet, unabhaengig von Hover/Auswahl - sie ist selbst nicht
+// interaktiv, nur ein visueller Vergleichspunkt.
+constexpr COLORREF kAngleBeforeColor = RGB(140, 140, 140);
+
 // Highlight-Farben, fuer alle Objekttypen einheitlich: Hover = weiss,
 // Selected = gruen. Selected hat Vorrang vor Hover (siehe highlightColor()).
 constexpr COLORREF kHoverColor = RGB(255, 255, 255);
@@ -91,7 +97,7 @@ void AnalysisRenderer::draw(HDC targetDC, const AnalysisStore& store, SequenceNu
     // Reihenfolge: Gridlines ganz unten (durchqueren die gesamte Flaeche
     // und sollen nicht Winkel/Linien/Punkte optisch dominieren), dann
     // Winkel-Schenkel/Bogen und Linien, dann Punkte obenauf.
-    for (ObjectId id : store.horizontalLinesForSequence(sequence)) {
+    for (ObjectId id : store.allHorizontalLineIds()) {
         const AnalysisHorizontalLine* line = store.findHorizontalLine(id);
         if (line) {
             drawHorizontalLineAt(targetDC, line->y, viewport,
@@ -100,7 +106,7 @@ void AnalysisRenderer::draw(HDC targetDC, const AnalysisStore& store, SequenceNu
         }
     }
 
-    for (ObjectId id : store.verticalLinesForSequence(sequence)) {
+    for (ObjectId id : store.allVerticalLineIds()) {
         const AnalysisVerticalLine* line = store.findVerticalLine(id);
         if (line) {
             drawVerticalLineAt(targetDC, line->x, viewport,
@@ -179,14 +185,40 @@ void AnalysisRenderer::drawAngle(HDC targetDC, const AnalysisStore& store,
         return; // Referenzierter Punkt wurde entfernt.
     }
 
+    // BEFORE: eingefrorene Vor-Edit-Geometrie (siehe AnalysisTool::
+    // beginEditSelectedAngle()), gedimmt und ohne Highlight-Logik (nicht
+    // selbst hoverbar/auswaehlbar - Hit-Tests arbeiten weiterhin nur gegen
+    // die aktuelle/live Geometrie unten) und ohne Label, um die Ansicht
+    // nicht zu ueberladen.
+    if (angle.hasPreviousVersion) {
+        double bvx, bvy, bax, bay, bbx, bby;
+        frameToWindow(viewport, angle.previousVertexX, angle.previousVertexY, bvx, bvy);
+        frameToWindow(viewport, angle.previousPointAX, angle.previousPointAY, bax, bay);
+        frameToWindow(viewport, angle.previousPointBX, angle.previousPointBY, bbx, bby);
+
+        drawAngleGeometry(targetDC, bvx, bvy, bax, bay, bbx, bby, kAngleBeforeColor,
+                           kAngleBeforeColor, 1, false);
+    }
+
+    // AFTER: aktuelle/live Geometrie - unveraendertes Verhalten inkl.
+    // Highlight-Faerbung, exakt wie vor dem Before/After-Feature.
     double vx, vy, ax, ay, bx, by;
     frameToWindow(viewport, vertex->x, vertex->y, vx, vy);
     frameToWindow(viewport, pointA->x, pointA->y, ax, ay);
     frameToWindow(viewport, pointB->x, pointB->y, bx, by);
 
+    COLORREF legColor = highlightColor(highlight, kAngleLegColorNormal);
+    COLORREF arcColor = highlightColor(highlight, kAngleArcColorNormal);
+    int penWidth = highlightPenWidth(highlight, 2);
+
+    drawAngleGeometry(targetDC, vx, vy, ax, ay, bx, by, legColor, arcColor, penWidth, true);
+}
+
+void AnalysisRenderer::drawAngleGeometry(HDC targetDC, double vx, double vy, double ax, double ay,
+                                          double bx, double by, COLORREF legColor,
+                                          COLORREF arcColor, int penWidth, bool showLabel) {
     // Schenkel vom Scheitelpunkt (vertex) zu den beiden Aussenpunkten.
-    HPEN legPen = CreatePen(PS_SOLID, highlightPenWidth(highlight, 2),
-                             highlightColor(highlight, kAngleLegColorNormal));
+    HPEN legPen = CreatePen(PS_SOLID, penWidth, legColor);
     HPEN oldPen = static_cast<HPEN>(SelectObject(targetDC, legPen));
 
     MoveToEx(targetDC, static_cast<int>(vx), static_cast<int>(vy), nullptr);
@@ -222,15 +254,17 @@ void AnalysisRenderer::drawAngle(HDC targetDC, const AnalysisStore& store,
         arcPoints[i].y = static_cast<LONG>(vy + radius * std::sin(theta));
     }
 
-    COLORREF arcColor = highlightColor(highlight, kAngleArcColorNormal);
-
-    HPEN arcPen = CreatePen(PS_SOLID, highlightPenWidth(highlight, 2), arcColor);
+    HPEN arcPen = CreatePen(PS_SOLID, penWidth, arcColor);
     SelectObject(targetDC, arcPen);
     Polyline(targetDC, arcPoints, kArcSegments + 1);
 
     SelectObject(targetDC, oldPen);
     DeleteObject(legPen);
     DeleteObject(arcPen);
+
+    if (!showLabel) {
+        return;
+    }
 
     // Gradzahl mittig ausserhalb des Bogens beschriften.
     double midTheta = angleToA + delta * 0.5;

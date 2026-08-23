@@ -68,6 +68,55 @@ private:
 
     void onPaint(HWND hwnd);
 
+    // ---------------------------------------------------------
+    // Timeline (scrubbarer RingBuffer-Bereich, KEINE Marker -
+    // Marker gehoeren ausschliesslich zum spaeteren MPV-Analyseplayer)
+    // ---------------------------------------------------------
+
+    // Zeichnet die Timeline-Leiste in das uebergebene Rechteck
+    // (Client-Koordinaten). dc ist derselbe Back-Buffer-DC wie fuer das
+    // Video, damit alles in einem BitBlt auf den Bildschirm kommt.
+    void drawTimeline(HDC dc, const RECT& timelineRect);
+
+    // Rechnet eine X-Position (Client-Koordinaten) innerhalb von
+    // lastTimelineRect_ in 0.0..1.0 um und scrubbt den PlaybackController
+    // dorthin. Kein Effekt, falls x ausserhalb des zuletzt gezeichneten
+    // Timeline-Rechtecks liegt (lastTimelineRect_ ist dann leer/0).
+    void scrubTimelineToX(int x);
+
+    // ---------------------------------------------------------
+    // Maus-Bedienleiste (ruft ausschliesslich vorhandene
+    // PlaybackController-Funktionen auf, siehe onToolbarButtonPressed())
+    // ---------------------------------------------------------
+
+    enum class ToolbarButton {
+        JumpToStart,
+        PlayBackward,
+        PlayForward,
+        FreezeStop,
+        JumpToEnd,
+        LiveFreezeToggle,
+        Count
+    };
+
+    // Zeichnet die Bedienleiste in das uebergebene Rechteck (Client-
+    // Koordinaten) und aktualisiert lastButtonRects_ fuer die
+    // nachfolgenden Maus-Hit-Tests.
+    void drawToolbar(HDC dc, const RECT& toolbarRect);
+
+    // Prueft, ob (x, y) auf einem der zuletzt gezeichneten Buttons liegt,
+    // und loest ggf. dessen Aktion aus. Gibt true zurueck, falls ein
+    // Button getroffen wurde (Aufrufer soll dann kein Analyse-Overlay-
+    // Event mehr auswerten).
+    bool handleToolbarClick(int x, int y);
+
+    // Zentrale Dispatch-Stelle: uebersetzt einen Button (oder Hotkey) in
+    // exakt den gleichen PlaybackController-Aufruf. Wird sowohl von
+    // handleToolbarClick() als auch von den entsprechenden Hotkey-Faellen
+    // in handleMessage() aufgerufen, damit Maus und Tastatur garantiert
+    // identisch reagieren.
+    void onToolbarButtonPressed(ToolbarButton button);
+
     void applyWindowMode(ViewerWindowMode mode);
     void applyAlwaysOnTop(bool enabled);
 
@@ -89,6 +138,37 @@ private:
     static constexpr UINT kSetAlwaysOnTopMessage = WM_APP + 2;
 
     HWND hwnd_ = nullptr;
+
+    // Hoehe der Timeline-Leiste unterhalb des Videos, in Pixeln (Client-
+    // Koordinaten). Die Videoflaeche wird um diesen Betrag verkleinert.
+    static constexpr int kTimelineHeight = 28;
+
+    // Nominelle Framerate fuer die Echtzeit-Wiedergabe (Pfeiltasten
+    // hoch/runter). Sollte in etwa der tatsaechlichen Aufnahme-FPS der
+    // Quelle entsprechen - aktuell als fester Wert angenommen (siehe
+    // Projektnotizen: FPS in der Praxis auf 30 fixiert). Bei Bedarf spaeter
+    // durch einen tatsaechlichen Quellwert ersetzen (z.B. aus den
+    // Frame-Metadaten oder der RingBufferConfig).
+    static constexpr double kDefaultPlaybackFps = 30.0;
+
+    // true zwischen WM_LBUTTONDOWN und WM_LBUTTONUP, wenn der Klick in
+    // der Timeline-Leiste begonnen hat - laesst WM_MOUSEMOVE dann weiter
+    // scrubben, auch wenn die Maus kurzzeitig die Leiste verlaesst.
+    bool scrubbingTimeline_ = false;
+
+    // Zuletzt in onPaint()/drawTimeline() berechnetes Timeline-Rechteck
+    // (Client-Koordinaten), fuer die Maus-Hit-Tests in
+    // WM_LBUTTONDOWN/WM_MOUSEMOVE. Breite/Hoehe 0, solange noch nichts
+    // gezeichnet wurde.
+    RECT lastTimelineRect_{};
+
+    // Hoehe der Maus-Bedienleiste unterhalb der Timeline, in Pixeln.
+    static constexpr int kToolbarHeight = 34;
+
+    // Zuletzt in onPaint()/drawToolbar() berechnete Button-Rechtecke
+    // (Client-Koordinaten), Index = ToolbarButton. Breite/Hoehe 0 fuer
+    // Eintraege, solange noch nichts gezeichnet wurde.
+    RECT lastButtonRects_[static_cast<size_t>(ToolbarButton::Count)]{};
 
     std::atomic<ViewerWindowMode>
         requestedWindowMode_{ViewerWindowMode::Normal};

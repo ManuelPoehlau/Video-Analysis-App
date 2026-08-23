@@ -117,6 +117,7 @@ global orientationDDL
 global fullscreenCB
 global ontopCB
 global audioCB
+global recorderCB
 global startBtn
 global stopBtn
 global sessionMgrBtn

@@ -4,15 +4,24 @@ namespace analysis {
 
 namespace {
 
-// Gemeinsame Sichtbarkeitsregel fuer Frame/Persistent (siehe PersistenceMode
-// in AnalysisTypes.h): eine einzige Stelle, an der diese Logik entschieden
-// wird, damit Point/Line/Angle/TimeMark garantiert konsistent bleiben.
+// Gemeinsame Sichtbarkeitsregel fuer Frame/Persistent/BufferWide (siehe
+// PersistenceMode in AnalysisTypes.h): eine einzige Stelle, an der diese
+// Logik entschieden wird, damit Point/Line/Angle/TimeMark garantiert
+// konsistent bleiben.
 bool isVisibleAtSequence(SequenceNumber boundSequence, PersistenceMode persistence,
                           SequenceNumber sequence) {
-    if (persistence == PersistenceMode::Persistent) {
-        return boundSequence <= sequence;
+    switch (persistence) {
+        case PersistenceMode::BufferWide:
+            // Immer sichtbar - siehe ausfuehrliche Begruendung bei
+            // PersistenceMode::BufferWide in AnalysisTypes.h (keine
+            // Kopplung an die tatsaechlichen Ringbuffer-Grenzen noetig).
+            return true;
+        case PersistenceMode::Persistent:
+            return boundSequence <= sequence;
+        case PersistenceMode::Frame:
+        default:
+            return boundSequence == sequence;
     }
-    return boundSequence == sequence;
 }
 
 } // namespace
@@ -227,14 +236,12 @@ std::vector<ObjectId> AnalysisStore::timeMarksForSequence(SequenceNumber sequenc
 
 // --- Grid-/Referenzlinien -------------------------------------------
 
-ObjectId AnalysisStore::addHorizontalLine(SequenceNumber sequence, double y,
-                                           PersistenceMode persistence) {
+ObjectId AnalysisStore::addHorizontalLine(SequenceNumber sequence, double y) {
     ObjectId id = nextId_++;
 
     AnalysisHorizontalLine line;
     line.id = id;
-    line.boundSequence = sequence;
-    line.persistence = persistence;
+    line.boundSequence = sequence; // nur Info, siehe AnalysisTypes.h
     line.y = y;
 
     horizontalLines_.emplace(id, line);
@@ -255,25 +262,24 @@ void AnalysisStore::removeHorizontalLine(ObjectId id) {
     horizontalLines_.erase(id);
 }
 
-std::vector<ObjectId> AnalysisStore::horizontalLinesForSequence(SequenceNumber sequence) const {
-    std::vector<ObjectId> result;
+std::vector<ObjectId> AnalysisStore::allHorizontalLineIds() const {
+    // Gridlines sind strukturell zeitunabhaengig (kein PersistenceMode-Feld,
+    // siehe AnalysisTypes.h) - hier daher bewusst KEIN isVisibleAtSequence()-
+    // Filter, sondern immer die vollstaendige Liste.
+    std::vector<ObjectId> ids;
+    ids.reserve(horizontalLines_.size());
     for (const auto& entry : horizontalLines_) {
-        const AnalysisHorizontalLine& line = entry.second;
-        if (isVisibleAtSequence(line.boundSequence, line.persistence, sequence)) {
-            result.push_back(entry.first);
-        }
+        ids.push_back(entry.first);
     }
-    return result;
+    return ids;
 }
 
-ObjectId AnalysisStore::addVerticalLine(SequenceNumber sequence, double x,
-                                         PersistenceMode persistence) {
+ObjectId AnalysisStore::addVerticalLine(SequenceNumber sequence, double x) {
     ObjectId id = nextId_++;
 
     AnalysisVerticalLine line;
     line.id = id;
-    line.boundSequence = sequence;
-    line.persistence = persistence;
+    line.boundSequence = sequence; // nur Info, siehe AnalysisTypes.h
     line.x = x;
 
     verticalLines_.emplace(id, line);
@@ -294,15 +300,13 @@ void AnalysisStore::removeVerticalLine(ObjectId id) {
     verticalLines_.erase(id);
 }
 
-std::vector<ObjectId> AnalysisStore::verticalLinesForSequence(SequenceNumber sequence) const {
-    std::vector<ObjectId> result;
+std::vector<ObjectId> AnalysisStore::allVerticalLineIds() const {
+    std::vector<ObjectId> ids;
+    ids.reserve(verticalLines_.size());
     for (const auto& entry : verticalLines_) {
-        const AnalysisVerticalLine& line = entry.second;
-        if (isVisibleAtSequence(line.boundSequence, line.persistence, sequence)) {
-            result.push_back(entry.first);
-        }
+        ids.push_back(entry.first);
     }
-    return result;
+    return ids;
 }
 
 } // namespace analysis

@@ -59,8 +59,10 @@ public:
     SequenceNumber currentSequence() const { return currentSequence_; }
 
     // Persistenz-Modus fuer NEU erstellte Objekte (Punkt/Linie/Winkel/
-    // Zeitmessung). Aendert NICHT die Persistenz bereits vorhandener
-    // Objekte - die behalten den Modus, der bei ihrer Erstellung aktiv war.
+    // Zeitmessung; Gridlines nehmen NICHT teil - siehe AnalysisTypes.h,
+    // sie sind strukturell immer zeitunabhaengig). Aendert NICHT die
+    // Persistenz bereits vorhandener Objekte - die behalten den Modus, der
+    // bei ihrer Erstellung aktiv war.
     void setPersistenceMode(PersistenceMode mode) { persistenceMode_ = mode; }
     PersistenceMode persistenceMode() const { return persistenceMode_; }
 
@@ -150,6 +152,20 @@ public:
         preview.coordinate = previewCoordinate_;
         return preview;
     }
+
+    // --- Winkel editieren (Before/After) ---------------------------------
+    //
+    // Voraussetzung: genau EIN Winkel ist aktuell ausgewaehlt (siehe
+    // selection().selectedAngleIds), sonst No-Op mit Rueckgabe false. Friert
+    // die aktuelle Geometrie (Positionen von pointAId/vertexId/pointBId) als
+    // "Before" im Winkel-Objekt selbst ein (siehe AnalysisAngle in
+    // AnalysisTypes.h - bewusst keine zweite Winkelverwaltung) und wechselt
+    // in ToolMode::PlacingPoint, damit die vorhandene Punkt-Drag-Logik ganz
+    // normal zum Bearbeiten der (jetzt "After"-)Geometrie genutzt werden
+    // kann. Erneutes Aufrufen (z.B. ein zweites Mal editieren) ueberschreibt
+    // die eingefrorene Before-Geometrie mit dem zuletzt aktuellen Stand -
+    // es wird bewusst nur EINE Vergleichsebene gehalten, keine Historie.
+    bool beginEditSelectedAngle();
 
 private:
     AnalysisStore& store_;

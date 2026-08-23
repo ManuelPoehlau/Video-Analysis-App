@@ -2,15 +2,15 @@
 ; Training Container
 ; ============================================================
 
-
 trainingPanel := myGui.AddGroupBox(
     "xm y50 w300 h500",
     "Training"
 )
 
 
-
-; bestehende Controls bleiben erstmal hier
+; ============================================================
+; Quelle
+; ============================================================
 
 sourceDDL := myGui.AddDropDownList(
     "x20 y80 w200",
@@ -97,31 +97,52 @@ audioCB := myGui.AddCheckbox(
 )
 
 
+recorderCB := myGui.AddCheckbox(
+    "x20 y560",
+    "Session Recorder"
+)
+
+
+; ============================================================
+; Verbindung
+; ============================================================
+
+wifiBtn := myGui.AddButton(
+    "x20 y600 w150",
+    "WLAN verbinden"
+)
+
+wifiStatus := myGui.AddText(
+    "x180 y604 w110",
+    "Nicht verbunden"
+)
+
+
+; ============================================================
+; Start / Stop
+; ============================================================
 
 startBtn := myGui.AddButton(
-    "x20 y570 w150",
+    "x20 y640 w150",
     "START Feedback"
 )
 
 
 stopBtn := myGui.AddButton(
-    "x20 y610 w150",
+    "x20 y680 w150",
     "STOP Feedback"
 )
 
 
-
 sessionMgrBtn := myGui.AddButton(
-    "x20 y650 w150",
+    "x20 y720 w150",
     "Sessions verwalten"
 )
 
 
-
-; =========================
+; ============================================================
 ; Events
-; =========================
-
+; ============================================================
 
 startBtn.OnEvent(
     "Click",
@@ -141,16 +162,23 @@ sessionMgrBtn.OnEvent(
 )
 
 
+wifiBtn.OnEvent(
+    "Click",
+    ConnectTrainingWifi
+)
+
 
 sourceDDL.OnEvent(
     "Change",
     SourceChanged
 )
 
+
 fullscreenCB.OnEvent(
     "Click",
     ToggleFullscreenFromUi
 )
+
 
 ontopCB.OnEvent(
     "Click",
@@ -158,11 +186,30 @@ ontopCB.OnEvent(
 )
 
 
+; ============================================================
+; WLAN
+; ============================================================
+
+ConnectTrainingWifi(*)
+{
+    global wifiStatus
+
+    wifiStatus.Text := "Suche ..."
+
+    if CaptureIpcConnectWifi()
+    {
+        wifiStatus.Text := CaptureAdbWifiStatus()
+    }
+    else
+    {
+        wifiStatus.Text := "Nicht gefunden"
+    }
+}
+
 
 ; ============================================================
 ; Quelle geändert
 ; ============================================================
-
 
 SourceChanged(*)
 {
@@ -170,8 +217,7 @@ SourceChanged(*)
     global cameraDDL
     global resolutionDDL
 
-
-    if(sourceDDL.Text = "Bildschirmspiegelung")
+    if (sourceDDL.Text = "Bildschirmspiegelung")
     {
         cameraDDL.Enabled := false
         resolutionDDL.Enabled := false

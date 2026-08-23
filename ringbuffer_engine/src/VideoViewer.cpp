@@ -2,6 +2,7 @@
 
 #include "VideoViewer.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -598,6 +599,10 @@ LRESULT VideoViewer::handleMessage(
 
         case WM_TIMER:
 
+            // Treibt die Echtzeit-Wiedergabe (Pfeiltasten hoch/runter) an -
+            // kein Effekt, falls gerade keine Echtzeit-Wiedergabe laeuft.
+            playback_.advancePlayback();
+
             InvalidateRect(
                 hwnd,
                 nullptr,
@@ -708,19 +713,14 @@ LRESULT VideoViewer::handleMessage(
 
                 // =================================================
                 // SPACE: Live <-> Pause
+                // (identisch zum "Live/Freeze"-Button der Bedienleiste)
                 // =================================================
 
                 case VK_SPACE:
 
-                    if (playback_.mode() ==
-                        PlaybackMode::Live)
-                    {
-                        playback_.pause();
-                    }
-                    else
-                    {
-                        playback_.returnToLive();
-                    }
+                    onToolbarButtonPressed(
+                        ToolbarButton::LiveFreezeToggle
+                    );
 
                     return 0;
 
@@ -728,11 +728,22 @@ LRESULT VideoViewer::handleMessage(
                 // =================================================
                 // LINKS / RECHTS: Einzelbild
                 // SHIFT = 15 Frames
+                // CTRL+SHIFT = Anfang/Ende des Puffers (identisch zu den
+                // entsprechenden Bedienleiste-Buttons)
                 // =================================================
 
                 case VK_LEFT:
+                {
+                    bool shiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                    bool ctrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
-                    if (GetKeyState(VK_SHIFT) & 0x8000)
+                    if (ctrlHeld && shiftHeld)
+                    {
+                        onToolbarButtonPressed(
+                            ToolbarButton::JumpToStart
+                        );
+                    }
+                    else if (shiftHeld)
                     {
                         playback_.step(-15);
                     }
@@ -742,11 +753,21 @@ LRESULT VideoViewer::handleMessage(
                     }
 
                     return 0;
+                }
 
 
                 case VK_RIGHT:
+                {
+                    bool shiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                    bool ctrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
-                    if (GetKeyState(VK_SHIFT) & 0x8000)
+                    if (ctrlHeld && shiftHeld)
+                    {
+                        onToolbarButtonPressed(
+                            ToolbarButton::JumpToEnd
+                        );
+                    }
+                    else if (shiftHeld)
                     {
                         playback_.step(15);
                     }
@@ -754,6 +775,34 @@ LRESULT VideoViewer::handleMessage(
                     {
                         playback_.step(1);
                     }
+
+                    return 0;
+                }
+
+
+                // =================================================
+                // HOCH / RUNTER: Echtzeit-Wiedergabe vorwaerts/rueckwaerts
+                // ab der aktuellen Position (identisch zu den
+                // entsprechenden Bedienleiste-Buttons). Stoppt
+                // automatisch am jeweiligen Pufferende, kehrt NICHT zu
+                // Live zurueck - derselbe Wurf kann danach erneut mit
+                // HOCH abgespielt werden.
+                // =================================================
+
+                case VK_UP:
+
+                    onToolbarButtonPressed(
+                        ToolbarButton::PlayForward
+                    );
+
+                    return 0;
+
+
+                case VK_DOWN:
+
+                    onToolbarButtonPressed(
+                        ToolbarButton::PlayBackward
+                    );
 
                     return 0;
 
@@ -809,22 +858,32 @@ LRESULT VideoViewer::handleMessage(
 
                 // =================================================
                 // P: Persistenz-Modus fuer NEU erstellte Objekte
-                // umschalten (FRAME <-> PERSISTENT). Aendert NICHT
-                // bereits vorhandene Objekte - nur was ab jetzt neu
-                // erstellt wird.
+                // umschalten (Frame -> Persistent -> BufferWide -> ...).
+                // Aendert NICHT bereits vorhandene Objekte - nur was ab
+                // jetzt neu erstellt wird. Gilt NICHT fuer Gridlines
+                // (die sind strukturell immer zeitunabhaengig sichtbar).
                 // =================================================
 
                 case 'P':
                 {
-                    bool nowPersistent =
-                        analysisTool_.persistenceMode() !=
-                        analysis::PersistenceMode::Persistent;
+                    analysis::PersistenceMode next;
 
-                    analysisTool_.setPersistenceMode(
-                        nowPersistent
-                            ? analysis::PersistenceMode::Persistent
-                            : analysis::PersistenceMode::Frame
-                    );
+                    switch (analysisTool_.persistenceMode())
+                    {
+                        case analysis::PersistenceMode::Frame:
+                            next = analysis::PersistenceMode::Persistent;
+                            break;
+
+                        case analysis::PersistenceMode::Persistent:
+                            next = analysis::PersistenceMode::BufferWide;
+                            break;
+
+                        default:
+                            next = analysis::PersistenceMode::Frame;
+                            break;
+                    }
+
+                    analysisTool_.setPersistenceMode(next);
 
                     InvalidateRect(
                         hwnd,
@@ -834,6 +893,26 @@ LRESULT VideoViewer::handleMessage(
 
                     return 0;
                 }
+
+
+                // =================================================
+                // E: ausgewaehlten Winkel editieren (Before/After) -
+                // siehe AnalysisTool::beginEditSelectedAngle(). Wirkt nur,
+                // wenn genau ein Winkel aktuell ausgewaehlt ist.
+                // =================================================
+
+                case 'E':
+
+                    if (analysisTool_.beginEditSelectedAngle())
+                    {
+                        InvalidateRect(
+                            hwnd,
+                            nullptr,
+                            FALSE
+                        );
+                    }
+
+                    return 0;
 
 
                 // =================================================
@@ -904,6 +983,43 @@ LRESULT VideoViewer::handleMessage(
         // =====================================================
 
         case WM_LBUTTONDOWN:
+        {
+            int mouseX = GET_X_LPARAM(lParam);
+            int mouseY = GET_Y_LPARAM(lParam);
+
+            // Bedienleiste hat ebenfalls Vorrang vor dem Analyse-Overlay
+            // (analog zur Timeline). Prueft alle Button-Rechtecke und
+            // loest bei Treffer die zugehoerige Aktion aus.
+            if (handleToolbarClick(mouseX, mouseY))
+            {
+                InvalidateRect(
+                    hwnd,
+                    nullptr,
+                    FALSE
+                );
+
+                return 0;
+            }
+
+            // Timeline hat Vorrang vor dem Analyse-Overlay: liegt der
+            // Klick innerhalb des zuletzt gezeichneten Timeline-
+            // Rechtecks, wird gescrubbt statt ein Analyse-Objekt
+            // gesetzt/verschoben.
+            if (lastTimelineRect_.right > lastTimelineRect_.left &&
+                mouseY >= lastTimelineRect_.top &&
+                mouseY < lastTimelineRect_.bottom)
+            {
+                scrubbingTimeline_ = true;
+                scrubTimelineToX(mouseX);
+
+                InvalidateRect(
+                    hwnd,
+                    nullptr,
+                    FALSE
+                );
+
+                return 0;
+            }
 
             if (lastFrameViewport_.frameWidth > 0 &&
                 lastFrameViewport_.frameHeight > 0)
@@ -916,8 +1032,8 @@ LRESULT VideoViewer::handleMessage(
                 bool ctrlHeld = (wParam & MK_CONTROL) != 0;
 
                 analysisTool_.onMouseDown(
-                    static_cast<double>(GET_X_LPARAM(lParam)),
-                    static_cast<double>(GET_Y_LPARAM(lParam)),
+                    static_cast<double>(mouseX),
+                    static_cast<double>(mouseY),
                     lastFrameViewport_,
                     shiftHeld,
                     ctrlHeld
@@ -931,9 +1047,33 @@ LRESULT VideoViewer::handleMessage(
             }
 
             return 0;
+        }
 
 
         case WM_MOUSEMOVE:
+
+            if (scrubbingTimeline_)
+            {
+                if ((wParam & MK_LBUTTON) != 0)
+                {
+                    scrubTimelineToX(GET_X_LPARAM(lParam));
+
+                    InvalidateRect(
+                        hwnd,
+                        nullptr,
+                        FALSE
+                    );
+                }
+                else
+                {
+                    // Maustaste wurde ausserhalb des Fensters losgelassen
+                    // (kein WM_LBUTTONUP angekommen) - Scrubbing sicher
+                    // beenden statt haengen zu bleiben.
+                    scrubbingTimeline_ = false;
+                }
+
+                return 0;
+            }
 
             if (lastFrameViewport_.frameWidth > 0 &&
                 lastFrameViewport_.frameHeight > 0)
@@ -961,6 +1101,12 @@ LRESULT VideoViewer::handleMessage(
 
 
         case WM_LBUTTONUP:
+
+            if (scrubbingTimeline_)
+            {
+                scrubbingTimeline_ = false;
+                return 0;
+            }
 
             analysisTool_.onMouseUp();
 
@@ -1025,15 +1171,43 @@ void VideoViewer::onPaint(
         client.right -
         client.left;
 
-    int destH =
+    int fullDestH =
         client.bottom -
         client.top;
+
+
+    // Timeline-Leiste reserviert einen festen Streifen am unteren Rand -
+    // die Videoflaeche wird entsprechend verkleinert. Bleibt mindestens
+    // 0 (kein negativer Bereich), falls das Fenster extrem klein ist.
+    // Unveraendert gegenueber der bisherigen Timeline-Umsetzung.
+    int timelineH =
+        std::min(
+            kTimelineHeight,
+            fullDestH
+        );
+
+    // Maus-Bedienleiste: eigener, neuer Streifen UNTERHALB der Timeline.
+    // Bewusst als zusaetzlicher Bereich statt die Timeline-Hoehe/-Position
+    // zu veraendern (Vorgabe: Timeline-Layout moeglichst unangetastet).
+    int toolbarH =
+        std::min(
+            kToolbarHeight,
+            std::max(
+                0,
+                fullDestH - timelineH
+            )
+        );
+
+    int destH =
+        fullDestH -
+        timelineH -
+        toolbarH;
 
 
     ensureBackBuffer(
         hdc,
         destW,
-        destH
+        fullDestH
     );
 
     HDC drawDc =
@@ -1132,11 +1306,22 @@ void VideoViewer::onPaint(
         // Persistenz-Modus fuer NEU erstellte Objekte (P zum Umschalten).
         // Bereits vorhandene Objekte behalten ihren Modus unveraendert -
         // diese Anzeige betrifft nur, was ab jetzt neu erstellt wird.
-        const char* persistStr =
-            analysisTool_.persistenceMode() ==
-                analysis::PersistenceMode::Persistent
-            ? "PERSISTENT"
-            : "FRAME";
+        const char* persistStr;
+
+        switch (analysisTool_.persistenceMode())
+        {
+            case analysis::PersistenceMode::Persistent:
+                persistStr = "PERSISTENT";
+                break;
+
+            case analysis::PersistenceMode::BufferWide:
+                persistStr = "BUFFER-WIDE";
+                break;
+
+            default:
+                persistStr = "FRAME";
+                break;
+        }
 
         if (analysisTool_.hasPendingTimeStart())
         {
@@ -1456,22 +1641,28 @@ void VideoViewer::onPaint(
         // Bild ins Fenster
         // -----------------------------------------------------
 
-        int result =
-            StretchDIBits(
-                drawDc,
-                offX,
-                offY,
-                drawW,
-                drawH,
-                0,
-                0,
-                meta.width,
-                meta.height,
-                blitPtr,
-                &bmi,
-                DIB_RGB_COLORS,
-                SRCCOPY
-            );
+std::cout
+    << "GDI: "
+    << meta.width << "x" << meta.height
+    << " stride=" << meta.stride
+    << std::endl;
+
+int result =
+    StretchDIBits(
+        drawDc,
+        offX,
+        offY,
+        drawW,
+        drawH,
+        0,
+        0,
+        meta.width,
+        meta.height,
+        blitPtr,
+        &bmi,
+        DIB_RGB_COLORS,
+        SRCCOPY
+    );
 
 
         if (result == GDI_ERROR)
@@ -1533,6 +1724,68 @@ void VideoViewer::onPaint(
 
 
     // =========================================================
+    // Timeline
+    // =========================================================
+    //
+    // Eigener Bereich unterhalb der Videoflaeche, unabhaengig davon, ob
+    // gerade ein Frame vorhanden ist - so bleibt die Leiste auch waehrend
+    // "warte auf Frames..." sichtbar/bedienbar (z.B. um zu einer alten
+    // Position zu scrubben, sobald wieder Frames da sind).
+
+    if (timelineH > 0)
+    {
+        RECT timelineRect{
+            0,
+            destH,
+            destW,
+            destH + timelineH
+        };
+
+        lastTimelineRect_ = timelineRect;
+
+        drawTimeline(
+            drawDc,
+            timelineRect
+        );
+    }
+    else
+    {
+        lastTimelineRect_ = RECT{0, 0, 0, 0};
+    }
+
+
+    // =========================================================
+    // Maus-Bedienleiste
+    // =========================================================
+    //
+    // Eigener Streifen direkt unter der Timeline. Ruft ausschliesslich
+    // dieselben PlaybackController-Funktionen wie die Hotkeys auf (siehe
+    // onToolbarButtonPressed()) - keine eigene Playback-Logik.
+
+    if (toolbarH > 0)
+    {
+        RECT toolbarRect{
+            0,
+            destH + timelineH,
+            destW,
+            destH + timelineH + toolbarH
+        };
+
+        drawToolbar(
+            drawDc,
+            toolbarRect
+        );
+    }
+    else
+    {
+        for (auto& rect : lastButtonRects_)
+        {
+            rect = RECT{0, 0, 0, 0};
+        }
+    }
+
+
+    // =========================================================
     // Double Buffer auf den Bildschirm kopieren
     // =========================================================
 
@@ -1543,7 +1796,7 @@ void VideoViewer::onPaint(
             0,
             0,
             destW,
-            destH,
+            fullDestH,
             drawDc,
             0,
             0,
@@ -1556,6 +1809,375 @@ void VideoViewer::onPaint(
         hwnd,
         &ps
     );
+}
+
+
+void VideoViewer::drawTimeline(
+    HDC dc,
+    const RECT& timelineRect)
+{
+    // Hintergrund der Leiste - dunkles Grau, deutlich vom schwarzen
+    // Videohintergrund unterscheidbar.
+    HBRUSH backgroundBrush =
+        CreateSolidBrush(RGB(32, 32, 32));
+
+    FillRect(
+        dc,
+        &timelineRect,
+        backgroundBrush
+    );
+
+    DeleteObject(backgroundBrush);
+
+
+    const int margin = 8;
+
+    int trackLeft = timelineRect.left + margin;
+    int trackRight = timelineRect.right - margin;
+    int trackY = (timelineRect.top + timelineRect.bottom) / 2;
+
+    if (trackRight <= trackLeft)
+        return;
+
+
+    // Track: durchgehender Strich vom aeltesten bis zum neuesten
+    // verfuegbaren Frame. Bewusst KEINE Marker hier - Marker gehoeren
+    // ausschliesslich zum spaeteren MPV-Analyseplayer.
+    HPEN trackPen =
+        CreatePen(PS_SOLID, 2, RGB(90, 90, 90));
+
+    HGDIOBJ oldPen =
+        SelectObject(dc, trackPen);
+
+    MoveToEx(dc, trackLeft, trackY, nullptr);
+    LineTo(dc, trackRight, trackY);
+
+    SelectObject(dc, oldPen);
+    DeleteObject(trackPen);
+
+
+    // Positionsmarker.
+    double fraction = playback_.positionFraction();
+
+    if (fraction < 0.0) fraction = 0.0;
+    if (fraction > 1.0) fraction = 1.0;
+
+    int markerX =
+        trackLeft +
+        static_cast<int>(
+            fraction *
+            static_cast<double>(trackRight - trackLeft) +
+            0.5
+        );
+
+    const int markerRadius = 5;
+
+    HBRUSH markerBrush =
+        CreateSolidBrush(RGB(230, 230, 230));
+
+    HGDIOBJ oldBrush =
+        SelectObject(dc, markerBrush);
+
+    HPEN markerPen =
+        CreatePen(PS_SOLID, 1, RGB(230, 230, 230));
+
+    HGDIOBJ oldMarkerPen =
+        SelectObject(dc, markerPen);
+
+    Ellipse(
+        dc,
+        markerX - markerRadius,
+        trackY - markerRadius,
+        markerX + markerRadius,
+        trackY + markerRadius
+    );
+
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldMarkerPen);
+    DeleteObject(markerBrush);
+    DeleteObject(markerPen);
+}
+
+
+void VideoViewer::scrubTimelineToX(
+    int x)
+{
+    if (lastTimelineRect_.right <= lastTimelineRect_.left)
+        return;
+
+    const int margin = 8;
+
+    int trackLeft = lastTimelineRect_.left + margin;
+    int trackRight = lastTimelineRect_.right - margin;
+
+    if (trackRight <= trackLeft)
+        return;
+
+    double fraction =
+        static_cast<double>(x - trackLeft) /
+        static_cast<double>(trackRight - trackLeft);
+
+    // seekToFraction() klemmt intern zusaetzlich auf 0.0..1.0 - hier kein
+    // eigenes Clamping noetig, ein Klick links/rechts der Leiste soll
+    // trotzdem zum jeweiligen Rand scrubben.
+    playback_.seekToFraction(fraction);
+}
+
+
+void VideoViewer::drawToolbar(
+    HDC dc,
+    const RECT& toolbarRect)
+{
+    // Hintergrund - etwas dunkler als die Timeline darueber, damit die
+    // Bedienleiste optisch als eigener Bereich erkennbar bleibt.
+    HBRUSH backgroundBrush =
+        CreateSolidBrush(RGB(24, 24, 24));
+
+    FillRect(
+        dc,
+        &toolbarRect,
+        backgroundBrush
+    );
+
+    DeleteObject(backgroundBrush);
+
+
+    const size_t buttonCount =
+        static_cast<size_t>(ToolbarButton::Count);
+
+    const int margin = 4;
+    const int gap = 4;
+
+    const int totalWidth =
+        toolbarRect.right - toolbarRect.left;
+
+    const int availableWidth =
+        totalWidth -
+        2 * margin -
+        static_cast<int>(buttonCount - 1) * gap;
+
+    if (availableWidth <= 0)
+    {
+        for (auto& rect : lastButtonRects_)
+        {
+            rect = RECT{0, 0, 0, 0};
+        }
+
+        return;
+    }
+
+    const int buttonWidth =
+        availableWidth / static_cast<int>(buttonCount);
+
+    const int top = toolbarRect.top + 3;
+    const int bottom = toolbarRect.bottom - 3;
+
+    HFONT font =
+        static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+    HGDIOBJ oldFont =
+        SelectObject(dc, font);
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(230, 230, 230));
+
+    int x = toolbarRect.left + margin;
+
+    for (size_t i = 0; i < buttonCount; ++i)
+    {
+        ToolbarButton button = static_cast<ToolbarButton>(i);
+
+        RECT buttonRect{
+            x,
+            top,
+            x + buttonWidth,
+            bottom
+        };
+
+        lastButtonRects_[i] = buttonRect;
+
+        HBRUSH buttonBrush =
+            CreateSolidBrush(RGB(55, 55, 55));
+
+        FillRect(dc, &buttonRect, buttonBrush);
+        DeleteObject(buttonBrush);
+
+        // Label: fuer die meisten Buttons statisch, fuer den
+        // Live/Freeze-Toggle abhaengig vom aktuellen Modus (zeigt die
+        // Aktion, die ein Klick jetzt ausloesen wuerde - wie bei Space).
+        const char* label;
+
+        switch (button)
+        {
+            case ToolbarButton::JumpToStart:
+                label = "|<<";
+                break;
+
+            case ToolbarButton::PlayBackward:
+                label = "<<";
+                break;
+
+            case ToolbarButton::PlayForward:
+                label = ">>";
+                break;
+
+            case ToolbarButton::FreezeStop:
+                label = "Stop";
+                break;
+
+            case ToolbarButton::JumpToEnd:
+                label = ">>|";
+                break;
+
+            case ToolbarButton::LiveFreezeToggle:
+                label =
+                    playback_.mode() == PlaybackMode::Live
+                        ? "Freeze"
+                        : "Live";
+                break;
+
+            default:
+                label = "";
+                break;
+        }
+
+        std::wstring wlabel(
+            label,
+            label + std::strlen(label)
+        );
+
+        RECT textRect = buttonRect;
+
+        DrawTextW(
+            dc,
+            wlabel.c_str(),
+            -1,
+            &textRect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE
+        );
+
+        x += buttonWidth + gap;
+    }
+
+    SelectObject(dc, oldFont);
+}
+
+
+bool VideoViewer::handleToolbarClick(
+    int x,
+    int y)
+{
+    for (size_t i = 0;
+         i < static_cast<size_t>(ToolbarButton::Count);
+         ++i)
+    {
+        const RECT& rect = lastButtonRects_[i];
+
+        if (rect.right <= rect.left)
+            continue;
+
+        if (x >= rect.left && x < rect.right &&
+            y >= rect.top && y < rect.bottom)
+        {
+            onToolbarButtonPressed(
+                static_cast<ToolbarButton>(i)
+            );
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+void VideoViewer::onToolbarButtonPressed(
+    ToolbarButton button)
+{
+    // Zentrale Dispatch-Stelle - ruft ausschliesslich vorhandene
+    // PlaybackController-Funktionen auf (keine neue Playback-Logik).
+    // Wird sowohl von der Maus-Bedienleiste als auch von den
+    // entsprechenden Hotkeys in handleMessage() aufgerufen, damit beide
+    // garantiert identisch reagieren.
+    switch (button)
+    {
+        case ToolbarButton::JumpToStart:
+
+            playback_.seekToSequence(
+                playback_.oldestAvailableSequence()
+            );
+
+            break;
+
+
+        case ToolbarButton::PlayBackward:
+
+            playback_.startPlayback(
+                PlayDirection::Backward,
+                kDefaultPlaybackFps
+            );
+
+            break;
+
+
+        case ToolbarButton::PlayForward:
+
+            playback_.startPlayback(
+                PlayDirection::Forward,
+                kDefaultPlaybackFps
+            );
+
+            break;
+
+
+        case ToolbarButton::FreezeStop:
+
+            // "Freeze/Stop" bedeutet NICHT zurueck zu Live (siehe
+            // Auftrag): war die Wiedergabe live, entspricht das exakt
+            // Space aus Live (pause() friert an der aktuellen Live-
+            // Position ein). War bereits pausiert bzw. lief gerade eine
+            // Echtzeit-Wiedergabe, wird NUR die Wiedergabe gestoppt -
+            // pause() wuerde die Position hier faelschlich auf die
+            // aktuelle Live-Position springen lassen.
+            if (playback_.mode() == PlaybackMode::Live)
+            {
+                playback_.pause();
+            }
+            else
+            {
+                playback_.stopPlayback();
+            }
+
+            break;
+
+
+        case ToolbarButton::JumpToEnd:
+
+            playback_.seekToSequence(
+                playback_.latestAvailableSequence()
+            );
+
+            break;
+
+
+        case ToolbarButton::LiveFreezeToggle:
+
+            // Identisch zum bisherigen VK_SPACE-Verhalten.
+            if (playback_.mode() == PlaybackMode::Live)
+            {
+                playback_.pause();
+            }
+            else
+            {
+                playback_.returnToLive();
+            }
+
+            break;
+
+
+        default:
+            break;
+    }
 }
 
 } // namespace rbe

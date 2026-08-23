@@ -93,8 +93,6 @@ InitAnalysisPlayer()
         . " --keep-open=yes"
         . " --no-border"
         . " --osc=no"
-        . " --pause"
-        . " --force-window=yes"
         . ' --input-ipc-server=' analysisPlayerPipe
 
     Run(cmd, , , &mpvPid)
