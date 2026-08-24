@@ -1,27 +1,27 @@
-This document describes the current UX target for the Viewer.
-It is based on the current master branch.
+# Viewer Roadmap
 
-IMPORTANT:
-Do not redesign the Analysis architecture unless explicitly requested.
-The existing AnalysisStore, AnalysisTool, AnalysisSelection,
-AnalysisRenderer and FrameViewport are considered established
-components.
+## Status
 
-The current task is primarily a Viewer UX/UI evolution.
+**Phase:** 2 – Viewer v2 UX  
+**Status:** UX concept defined, implementation pending  
+**Reference branch:** `master`
 
-Viewer v2 – UX-Spezifikation
-1. Grundaufbau
+> This document describes the intended Viewer UX. The existing Analysis architecture is considered established unless explicitly stated otherwise.
 
-Das Video bleibt der dominante Bereich.
+---
 
-Alle drei Leisten sitzen unterhalb des Videos, immer in derselben Reihenfolge:
+# Viewer v2 – UX Specification
 
+## 1. Grundaufbau
+
+Das Video bleibt der **dominante Bereich**.
+
+Alle drei Leisten sitzen **unterhalb des Videos**, immer in derselben Reihenfolge:
+
+```text
 ┌──────────────────────────────────────────────┐
 │                                              │
-│                                              │
 │                    VIDEO                     │
-│                                              │
-│                                              │
 │                                              │
 ├──────────────────────────────────────────────┤
 │ ANALYSE                              ▲/▼     │
@@ -30,80 +30,80 @@ Alle drei Leisten sitzen unterhalb des Videos, immer in derselben Reihenfolge:
 ├──────────────────────────────────────────────┤
 │ STATUS                               ▲/▼     │
 └──────────────────────────────────────────────┘
+```
 
 Jede Leiste ist unabhängig ein-/ausklappbar.
 
-Standardzustand
+### Standardzustand
 
-Ich würde initial:
+Initial sollen alle drei Leisten offen sein:
 
-Analyse: offen
-Playback: offen
-Status: offen
+- Analyse: offen
+- Playback: offen
+- Status: offen
 
-verwenden.
+Später kann der Zustand pro Benutzer gemerkt werden.
 
-Später merken wir uns den Zustand pro Benutzer.
+---
 
-2. Analyse-Leiste
+## 2. Analyse-Leiste
 
-Wenn offen:
-
+```text
 ┌──────────────────────────────────────────────────────────┐
 │ ● │ ━ │ ∠ │ ⌖ │ ─ │ │ │   Persistenz: [ Frame ▼ ]       │
 └──────────────────────────────────────────────────────────┘
-Werkzeuge
-Punkt
-Linie
-Winkel
-Auswahl
-Horizontal
-Vertikal
+```
+
+### Werkzeuge
+
+1. Punkt
+2. Linie
+3. Winkel
+4. Auswahl
+5. Horizontale Referenzlinie
+6. Vertikale Referenzlinie
 
 Das aktuelle Werkzeug ist immer eindeutig markiert.
 
-Wichtig: NONE
+### `NONE` / Navigationsmodus
 
-Zusätzlich gibt es:
+Zusätzlich gibt es einen normalen Viewer-/Navigationsmodus:
 
-Kein Werkzeug / Navigation
-
-Das ist kein Analysewerkzeug, sondern der normale Viewer-Modus.
-
-Beispielsweise:
-
+```text
 [ ↖ Navigation ] [ ● ] [ ━ ] [ ∠ ] [ ⌖ ] [ ─ ] [ │ ]
+```
 
-Das ist für unser Scrubbing entscheidend.
+`NONE` ist kein Analysewerkzeug. In diesem Modus wird das Videobild selbst zur Navigationsfläche für das Scrubbing.
 
-3. Persistenz
+---
 
-Rechts in derselben Leiste:
+## 3. Persistenz
 
+Die Persistenz-Auswahl befindet sich in derselben Analyse-Leiste:
+
+```text
 Persistenz: [ Frame ▼ ]
+```
 
 Optionen:
 
-Frame
-Persistent
-Buffer-wide
+- `Frame`
+- `Persistent`
+- `BufferWide`
 
-Die Auswahl gilt für neu erstellte Analyseobjekte.
+Die Auswahl gilt für **neu erstellte Analyseobjekte**.
 
-Status
+Der aktuell gewählte Modus muss sichtbar sein. Der bestehende Shortcut `P` bleibt erhalten.
 
-Der aktuell gewählte Modus muss dauerhaft sichtbar sein.
+---
 
-Keine versteckte P-Logik mehr.
+## 4. Playback-Leiste
 
-P bleibt aber als Shortcut.
+Die bestehende **Playback Controlbar v1** bleibt die Grundlage für v2 und wird gezielt weiterentwickelt, nicht komplett neu erfunden.
 
-4. Playback-Leiste
+Zielbild:
 
-Die Controlbar v1 bleibt Grundlage.
-
-Ziel:
-
+```text
 ┌──────────────────────────────────────────────────────────┐
 │ ◀◀ │ ◀ │ ▶/❚❚ │ ▶ │ ▶▶ │                                │
 │                                                            │
@@ -112,214 +112,213 @@ Ziel:
 │                                                            │
 │                       -4.27 s                              │
 └──────────────────────────────────────────────────────────┘
+```
 
-Die Timeline stellt nicht eine Videodatei, sondern den Ringbuffer dar.
+Die Timeline stellt **den Ringbuffer** dar, nicht eine Videodatei.
 
-Drei wichtige Positionen
-ältester verfügbarer Frame
-aktueller Frame
-Live
+Sie zeigt mindestens:
 
-Der aktuelle Frame bewegt sich beim Playback entsprechend.
+- ältesten verfügbaren Frame
+- aktuelle Position
+- Live-Position
 
-5. Video-Scrubbing
+Die vorhandene Controlbar v1 wird in v2 hinsichtlich Darstellung und Bedienbarkeit verbessert.
 
-Das wird eine zentrale Funktion.
+---
 
-Navigation-Modus
+## 5. Video-Scrubbing
+
+Video-Scrubbing ist eine **zentrale Interaktion des Viewers** und soll die häufigste Navigation im Ringbuffer möglichst direkt und angenehm machen.
+
+### Navigation-Modus
 
 Wenn:
 
+```text
 Tool = NONE
+```
 
-dann ist das Video selbst eine Scrub-Fläche.
+ist das Videobild selbst eine Scrub-Fläche.
 
-Horizontale Bewegung
+### Horizontale Bewegung
+
+```text
 Maus X
   ↓
 Ringbuffer-Position
+```
 
-Links:
+- Maus nach links → ältere Frames
+- Maus nach rechts → Richtung Live
 
-älter
+Die Position soll der Mausbewegung unmittelbar folgen.
 
-Rechts:
+Zunächst ist **Hover-Scrubbing ohne zusätzlichen Klick/Drag** das bevorzugte Interaktionsmodell.
 
-näher an Live
+### Visuelles Feedback
 
-Keine zusätzliche Mausaktion nötig
+Während des Scrubbings wird die aktuelle Position dezent eingeblendet, z. B.:
 
-Ich würde zunächst Hover-Scrubbing testen:
-
-Maus bewegt sich
-      ↓
-Position verändert sich
-      ↓
-Frame wird angezeigt
-
-Kein Drag notwendig.
-
-Das macht die Navigation extrem schnell.
-
-6. Aber: Klick soll nicht versehentlich etwas machen
-
-Im NONE-Modus:
-
-Linksklick → keine Analyseaktion
-Rechtsklick → zunächst ebenfalls keine Aktion
-Mausbewegung → Scrubbing
-
-Damit ist der Modus völlig ungefährlich.
-
-7. Scrubbing visuell anzeigen
-
-Während des Scrubbings erscheint ein dezentes Overlay:
-
+```text
                  -4.27 s
               Frame 12843
+```
 
-Optional später:
+Nach kurzer Inaktivität kann das Overlay wieder verschwinden.
 
-                 -4.27 s
-       ◀────────────────────▶
+### Verhalten bei LIVE
 
-Nach kurzer Inaktivität verschwindet das Overlay wieder.
+Wenn der Viewer live ist und der Benutzer im `NONE`-Modus nach links scrubbelt, verlässt der Viewer automatisch den LIVE-Zustand und zeigt die gewählte Position im Ringbuffer.
 
-8. Scrubbing + Pause
+Die Aufnahme läuft dabei selbstverständlich weiter.
 
-Hier müssen wir einen wichtigen Unterschied machen.
+### Verhalten bei PAUSE
 
-Fall A: Viewer ist bereits pausiert
+Wenn der Viewer bereits pausiert ist, verschiebt Scrubbing einfach die aktuelle Playback-/Analyseposition.
 
-Scrubbing verschiebt einfach den Analyse-/Playback-Frame.
+### Klickverhalten
 
-Fall B: Viewer ist LIVE
+Im `NONE`-Modus hat ein Linksklick zunächst keine Analysefunktion. Rechtsklick hat ebenfalls keine spezielle Aktion.
 
-Ich würde beim ersten Scrub automatisch aus LIVE herausgehen:
+---
 
-LIVE
- ↓
-Maus bewegt sich nach links
- ↓
-PAUSE / -0.8 s
+## 6. Status-Leiste
 
-Die Aufnahme läuft natürlich im Hintergrund weiter.
-
-Das ist genau der Zweck des Ringbuffers.
-
-Das ist meiner Meinung nach wesentlich intuitiver als zuerst manuell Pause drücken zu müssen.
-
-9. Zurück zu Live
-
-Die Controlbar besitzt weiterhin einen sichtbaren:
-
-[ ● LIVE ]
-
-Button.
-
-Zusätzlich können wir später einen Shortcut behalten.
-
-Wenn der Benutzer Live erreicht, bleibt der Viewer im normalen Live-Zustand.
-
-10. Status-Leiste
-
-Die Statusleiste ist nicht primär eine Debug-Leiste.
+Die Status-Leiste ist primär eine **Kontextanzeige**, keine Debug-Anzeige.
 
 Sie beantwortet:
 
-„Was mache ich gerade und wo befinde ich mich?“
+> Was mache ich gerade und wo befinde ich mich?
 
-Beispielsweise:
+Beispiele:
 
-Live
+### LIVE
+
+```text
 ● LIVE          Frame 14382
-Pause
+```
+
+### PAUSE
+
+```text
 ❚❚ PAUSE        -4.27 s       Frame 12843
-Linie
+```
+
+### Linie
+
+```text
 ❚❚ PAUSE        -4.27 s       LINIE · Endpunkt auswählen
-Winkel
+```
+
+### Winkel
+
+```text
 ❚❚ PAUSE        -4.27 s       WINKEL · 2 / 3 Punkte
-Winkel Before/After
+```
+
+### Winkel Before/After
+
+```text
 ❚❚ PAUSE        -4.27 s       WINKEL · AFTER
-Auswahl
+```
+
+### Auswahl
+
+```text
 ❚❚ PAUSE        -4.27 s       AUSWAHL · 3 Objekte
+```
 
-Damit wird die Statusleiste zum Kontextgeber.
+Damit werden interne Zustände des Analysewerkzeugs für den Benutzer sichtbar.
 
-11. Winkel Before / After
+---
 
-Hier definieren wir gleich einen UX-Grundsatz.
+## 7. Winkel Before / After
 
-Beim Winkel-Editieren:
+Die Funktionalität für Before/After ist bereits implementiert. Die UX soll verbessert werden, nicht die zugrunde liegende Funktion neu erfunden werden.
 
+Beim Bearbeiten eines Winkels muss der Benutzer sofort erkennen können, welche Geometrie zu **Before** und welche zu **After** gehört.
+
+Grundidee:
+
+```text
              ANGLE
 
         BEFORE │ AFTER
           ●────┼────●
+```
 
-Der Benutzer muss sofort erkennen können, welche Geometrie gerade aktiv ist.
+Darstellungsprinzip:
 
-Ich würde Before nicht als gleichwertiges zweites Objekt behandeln.
+- After = dominant
+- Before = zurückhaltend/gedimmt
+- Winkelwert After prominent
+- Winkelwert Before optional daneben
 
-Stattdessen:
+Beispiel:
 
-After = dominant
-Before = zurückhaltend/gedimmt
-Winkelwert After prominent
-Winkelwert Before optional daneben
-
-Beispielsweise:
-
+```text
 Before: 42.3°
 After:  51.7°
 Δ:       9.4°
+```
 
-Das ist für deine Analyse wahrscheinlich wesentlich interessanter als zwei völlig gleichartige Winkelzeichnungen.
+Die konkrete visuelle Ausgestaltung wird später anhand des realen Viewers festgelegt.
 
-12. Verhalten beim Werkzeugwechsel
+---
 
-Wichtig für die Bedienbarkeit:
+## 8. Verhalten beim Werkzeugwechsel
 
-NONE → Analysewerkzeug
+### `NONE` → Analysewerkzeug
 
-Scrubbing endet sofort.
+Scrubbing endet sofort und die normale Mausinteraktion des gewählten Werkzeugs wird aktiv.
 
-Analysewerkzeug → NONE
+### Analysewerkzeug → `NONE`
 
-Analyseaktion wird beendet und der Viewer wird wieder zur Navigationsfläche.
+Die Analyseinteraktion endet und der Viewer wird wieder zur Navigationsfläche.
 
-Werkzeugwechsel während einer unfertigen Aktion
+### Werkzeugwechsel während einer unfertigen Aktion
 
-Hier behalten wir das vorhandene Verhalten:
+Das bestehende Verhalten bleibt erhalten: Eine laufende temporäre Aktion wird verworfen.
 
-laufende temporäre Aktion wird verworfen.
+Die Status-Leiste soll den aktuellen Zustand trotzdem verständlich machen.
 
-Aber die Statusleiste muss das verständlich machen.
+---
 
-13. Leisten ein-/ausklappen
+## 9. Leisten ein-/ausklappen
 
-Jede Leiste bekommt einen klaren Header:
+Jede Leiste besitzt einen klaren Header, z. B.:
 
+```text
 [ ANALYSE                                  ▲ ]
+```
 
-bzw.
+bzw.:
 
+```text
 [ ANALYSE                                  ▼ ]
+```
 
-Beim Zuklappen bleibt nur der Header.
+Beim Zuklappen bleibt nur der Header sichtbar.
 
-Damit kann man beispielsweise:
+Dadurch kann der Benutzer beispielsweise alle drei Bereiche minimieren:
 
+```text
 Analyse       ▼
 Playback      ▼
 Status        ▼
+```
 
-haben und praktisch maximale Videofläche erhalten.
+und die maximale Videofläche nutzen.
 
-14. Wichtig für Portrait
+Alle drei Leisten sind **unabhängig voneinander** ein-/ausklappbar.
 
-Das Layout bleibt vollständig vertikal:
+---
 
+## 10. Portrait- und Landscape-Verhalten
+
+Das Layout bleibt zunächst vollständig vertikal:
+
+```text
 VIDEO
 ─────
 ANALYSE
@@ -327,52 +326,116 @@ ANALYSE
 PLAYBACK
 ─────
 STATUS
+```
 
-Keine Mauswege zwischen oben und unten.
+Dadurch entstehen auch im Portrait-Modus keine unnötigen Mauswege zwischen einer oberen Toolbar und einer unteren Timeline.
 
-Und das Video-Scrubbing funktioniert unabhängig davon:
+Eine später konfigurierbare Positionierung einzelner Leisten ist ausdrücklich möglich, gehört aber **nicht** zu Phase 2.
 
-┌───────────────┐
-│               │
-│     VIDEO     │
-│       ↔       │
-│               │
-└───────────────┘
+---
 
-Das ist ein großer Vorteil.
+## 11. UX-Grundprinzip
 
-15. Was wir bewusst noch NICHT machen
+> **Häufige Aktionen direkt am Video, präzise Aktionen in den Leisten, seltene Einstellungen in Panels.**
 
-Für v2 zunächst keine:
+| Aktion | Ort |
+|---|---|
+| Frame schnell suchen | **Video-Scrub** |
+| Frame exakt ±1 | Playback |
+| Play/Pause | Playback |
+| Live | Playback |
+| Werkzeug wählen | Analyse |
+| Persistenz wählen | Analyse |
+| Analysezustand verstehen | Status |
+| Darstellung konfigurieren | späteres Panel |
+| Objektverwaltung | späteres Panel |
 
-frei verschiebbaren Panels
-Docking-Systeme
-konfigurierbaren Leistenpositionen
-komplexen Kontextmenüs
-Style-Editoren
-Objektlisten
-Animationen
-Touch-Gesten
+---
 
-Das können spätere Ausbaustufen werden.
+## 12. Was Phase 2 bewusst noch nicht umfasst
 
-16. Die wichtigste Designregel
+Zunächst keine:
 
-Ich würde für das gesamte Projekt diese Regel festhalten:
+- frei verschiebbaren Panels
+- Docking-Systeme
+- konfigurierbaren Leistenpositionen
+- komplexen Kontextmenüs
+- Style-Editoren
+- Objektlisten
+- Animationen
+- Touch-Gesten
 
-Häufige Aktionen direkt am Video, präzise Aktionen in den Leisten, seltene Einstellungen in Panels.
+Diese Funktionen können in späteren Phasen ergänzt werden.
 
-Damit ergibt sich:
+---
 
-Aktion	Ort
-Frame schnell suchen	Video-Scrub
-Frame exakt +/−1	Playback
-Play/Pause	Playback
-Live	Playback
-Werkzeug wählen	Analyse
-Persistenz wählen	Analyse
-Analysezustand verstehen	Status
-Darstellung konfigurieren	späteres Panel
-Objektverwaltung	späteres Panel
+# Roadmap
 
-Das ergibt einen ziemlich klaren Workflow
+## Phase 1 – Bestandsaufnahme
+
+- [x] Ist-Zustand des aktuellen `master`-Stands aufgenommen
+- [x] bestehende Analyse-Architektur als Grundlage festgelegt
+
+## Phase 2 – Viewer v2 UX
+
+- [x] UX-Konzept definiert
+- [ ] Analyse-Leiste implementieren/überarbeiten
+- [ ] Playback Controlbar v1 → v2
+- [ ] Status-Leiste implementieren
+- [ ] `NONE` als Navigationsmodus sichtbar machen
+- [ ] Video-Scrubbing implementieren
+- [ ] drei Leisten unabhängig ein-/ausklappbar machen
+
+## Phase 3 – Analyse UX
+
+- [ ] Winkel Before/After UX verbessern
+- [ ] Winkel-Erstellung visuell begleiten (`1/3` → `2/3` → `3/3`)
+- [ ] Linien-Erstellung visuell begleiten
+- [ ] Gridline-Erstellung visuell begleiten
+- [ ] Auswahlfeedback verbessern
+
+## Phase 4 – Darstellung
+
+- [ ] Sichtbarkeit einzelner Analysearten
+- [ ] Farben
+- [ ] Transparenz
+- [ ] Linienstärke
+- [ ] Punktgröße
+- [ ] Before/After-Darstellung verfeinern
+
+## Phase 5 – Feinschliff
+
+- [ ] Tooltips / Hotkey-Hinweise
+- [ ] Cursor-Zustände
+- [ ] Fullscreen-Verhalten
+- [ ] weitere UX-Optimierungen nach Praxistest
+
+---
+
+# UX Decisions
+
+Diese Entscheidungen gelten als Grundlage für die weitere Viewer-Entwicklung und sollen nicht ohne bewusste Änderung dieses Dokuments verworfen werden.
+
+- `master` ist der aktuelle Referenzstand für die Viewer-Entwicklung.
+- Die bestehende Analysis-Architektur bleibt unangetastet, sofern nicht ausdrücklich anders entschieden.
+- Alle drei Viewer-Leisten befinden sich zunächst unterhalb des Videos.
+- Analyse-, Playback- und Status-Leiste sind unabhängig ein-/ausklappbar.
+- `NONE` ist der normale Navigationsmodus des Viewers.
+- Video-Scrubbing ist eine zentrale, häufig verwendete Navigation und soll direkt über dem Videobild möglich sein.
+- Horizontale Mausbewegung steuert im `NONE`-Modus die Position im Ringbuffer.
+- Das bevorzugte Scrubbing-Modell ist zunächst direktes Hover-Scrubbing ohne zusätzlichen Klick/Drag.
+- Analysewerkzeuge deaktivieren das Video-Scrubbing.
+- Die bestehende Playback Controlbar v1 bleibt die Grundlage für v2.
+- `Frame`, `Persistent` und `BufferWide` bleiben drei getrennte Persistenzmodi.
+- Winkel Before/After ist bereits funktional vorhanden und wird primär UX-seitig verbessert.
+- Die konkrete Platzierung der Leisten wird in Phase 2 nicht frei konfigurierbar gemacht.
+
+---
+
+# Implementation Notes
+
+Diese Datei beschreibt **UX und Zielverhalten**, nicht die konkrete Implementierung.
+
+Bei der Implementierung soll möglichst auf die bereits vorhandenen Komponenten und Zustände aufgebaut werden. Insbesondere sollen bestehende Funktionen des `VideoViewer`, `AnalysisTool`, `AnalysisStore`, `AnalysisSelection`, `AnalysisRenderer`, `FrameViewport` und der Playback-Komponenten nicht unnötig dupliziert oder ersetzt werden.
+
+Wenn die praktische Umsetzung eine UX-Entscheidung aus diesem Dokument infrage stellt, soll die Abweichung bewusst entschieden und hier dokumentiert werden.
