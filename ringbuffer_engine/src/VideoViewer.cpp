@@ -987,6 +987,20 @@ LRESULT VideoViewer::handleMessage(
             int mouseX = GET_X_LPARAM(lParam);
             int mouseY = GET_Y_LPARAM(lParam);
 
+            // Bar-Header (Auf-/Zuklappen von Analyse/Playback/Status)
+            // haben Vorrang vor allem anderen - inkl. Bedienleiste,
+            // Timeline und Analyse-Overlay.
+            if (handleBarHeaderClick(mouseX, mouseY))
+            {
+                InvalidateRect(
+                    hwnd,
+                    nullptr,
+                    FALSE
+                );
+
+                return 0;
+            }
+
             // Bedienleiste hat ebenfalls Vorrang vor dem Analyse-Overlay
             // (analog zur Timeline). Prueft alle Button-Rechtecke und
             // loest bei Treffer die zugehoerige Aktion aus.
@@ -1176,32 +1190,48 @@ void VideoViewer::onPaint(
         client.top;
 
 
-    // Timeline-Leiste reserviert einen festen Streifen am unteren Rand -
-    // die Videoflaeche wird entsprechend verkleinert. Bleibt mindestens
-    // 0 (kein negativer Bereich), falls das Fenster extrem klein ist.
-    // Unveraendert gegenueber der bisherigen Timeline-Umsetzung.
-    int timelineH =
-        std::min(
-            kTimelineHeight,
-            fullDestH
-        );
+    // ---------------------------------------------------------
+    // Phase 2 Layout-Prototyp: drei einklappbare Leisten unterhalb des
+    // Videos (Analyse / Playback / Status). Jede Leiste besteht aus einem
+    // immer sichtbaren Header (kBarHeaderHeight) plus optionalem Inhalt,
+    // der nur bei aufgeklappter Leiste mitgerechnet wird. Die
+    // Playback-Leiste enthaelt dabei unveraendert die bestehende
+    // Timeline (kTimelineHeight) + Bedienleiste (kToolbarHeight) - siehe
+    // Zeichnen der Leisten weiter unten in dieser Funktion.
+    // ---------------------------------------------------------
 
-    // Maus-Bedienleiste: eigener, neuer Streifen UNTERHALB der Timeline.
-    // Bewusst als zusaetzlicher Bereich statt die Timeline-Hoehe/-Position
-    // zu veraendern (Vorgabe: Timeline-Layout moeglichst unangetastet).
-    int toolbarH =
-        std::min(
-            kToolbarHeight,
-            std::max(
-                0,
-                fullDestH - timelineH
-            )
-        );
+    int analysisWantedH =
+        kBarHeaderHeight +
+        (analysisBarExpanded_ ? kAnalysisContentHeight : 0);
+
+    int playbackWantedH =
+        kBarHeaderHeight +
+        (playbackBarExpanded_ ? (kTimelineHeight + kToolbarHeight) : 0);
+
+    int statusWantedH =
+        kBarHeaderHeight +
+        (statusBarExpanded_ ? kStatusContentHeight : 0);
+
+    // Bei sehr kleinen Fenstern werden die Leisten - analog zum bisherigen
+    // Timeline/Toolbar-Clamping - der Reihe nach (Analyse zuerst) auf den
+    // verfuegbaren Platz begrenzt, damit die Videoflaeche nie negativ
+    // wird.
+    int remaining = fullDestH;
+
+    int analysisBarH =
+        std::min(analysisWantedH, remaining);
+    remaining -= analysisBarH;
+
+    int playbackBarH =
+        std::min(playbackWantedH, std::max(0, remaining));
+    remaining -= playbackBarH;
+
+    int statusBarH =
+        std::min(statusWantedH, std::max(0, remaining));
+    remaining -= statusBarH;
 
     int destH =
-        fullDestH -
-        timelineH -
-        toolbarH;
+        std::max(0, remaining);
 
 
     ensureBackBuffer(
@@ -1724,64 +1754,206 @@ int result =
 
 
     // =========================================================
-    // Timeline
+    // Analyse-/Playback-/Status-Leisten (Phase 2 Layout-Prototyp)
     // =========================================================
     //
-    // Eigener Bereich unterhalb der Videoflaeche, unabhaengig davon, ob
-    // gerade ein Frame vorhanden ist - so bleibt die Leiste auch waehrend
-    // "warte auf Frames..." sichtbar/bedienbar (z.B. um zu einer alten
-    // Position zu scrubben, sobald wieder Frames da sind).
+    // Werden unabhaengig davon gezeichnet, ob gerade ein Frame vorhanden
+    // ist (wie zuvor bei Timeline/Toolbar), damit die Leisten auch
+    // waehrend "warte auf Frames..." sichtbar/bedienbar bleiben.
 
-    if (timelineH > 0)
+    int barY = destH;
+
+    // --- Analyse -------------------------------------------------
+
+    if (analysisBarH > 0)
     {
-        RECT timelineRect{
+        RECT headerRect{
             0,
-            destH,
+            barY,
             destW,
-            destH + timelineH
+            barY + std::min(kBarHeaderHeight, analysisBarH)
         };
 
-        lastTimelineRect_ = timelineRect;
-
-        drawTimeline(
+        drawBarHeader(
             drawDc,
-            timelineRect
+            headerRect,
+            ViewerBar::Analysis,
+            "ANALYSE",
+            analysisBarExpanded_
         );
+
+        int contentH =
+            analysisBarH - (headerRect.bottom - headerRect.top);
+
+        if (contentH > 0)
+        {
+            RECT contentRect{
+                0,
+                headerRect.bottom,
+                destW,
+                headerRect.bottom + contentH
+            };
+
+            drawPlaceholderContent(
+                drawDc,
+                contentRect,
+                "Analyse-Werkzeuge (Platzhalter - folgt in Phase 2)"
+            );
+        }
     }
     else
     {
+        lastAnalysisHeaderRect_ = RECT{0, 0, 0, 0};
+    }
+
+    barY += analysisBarH;
+
+
+    // --- Playback --------------------------------------------------
+    //
+    // Inhalt ist unveraendert die bestehende Timeline + Bedienleiste
+    // (drawTimeline()/drawToolbar()) - hier nur neu positioniert
+    // innerhalb der Playback-Leiste statt fest am unteren Fensterrand.
+
+    if (playbackBarH > 0)
+    {
+        RECT headerRect{
+            0,
+            barY,
+            destW,
+            barY + std::min(kBarHeaderHeight, playbackBarH)
+        };
+
+        drawBarHeader(
+            drawDc,
+            headerRect,
+            ViewerBar::Playback,
+            "PLAYBACK",
+            playbackBarExpanded_
+        );
+
+        int contentH =
+            playbackBarH - (headerRect.bottom - headerRect.top);
+
+        if (contentH > 0)
+        {
+            int timelineH =
+                std::min(kTimelineHeight, contentH);
+
+            int toolbarH =
+                std::min(
+                    kToolbarHeight,
+                    std::max(0, contentH - timelineH)
+                );
+
+            if (timelineH > 0)
+            {
+                RECT timelineRect{
+                    0,
+                    headerRect.bottom,
+                    destW,
+                    headerRect.bottom + timelineH
+                };
+
+                lastTimelineRect_ = timelineRect;
+
+                drawTimeline(
+                    drawDc,
+                    timelineRect
+                );
+            }
+            else
+            {
+                lastTimelineRect_ = RECT{0, 0, 0, 0};
+            }
+
+            if (toolbarH > 0)
+            {
+                RECT toolbarRect{
+                    0,
+                    headerRect.bottom + timelineH,
+                    destW,
+                    headerRect.bottom + timelineH + toolbarH
+                };
+
+                drawToolbar(
+                    drawDc,
+                    toolbarRect
+                );
+            }
+            else
+            {
+                for (auto& rect : lastButtonRects_)
+                {
+                    rect = RECT{0, 0, 0, 0};
+                }
+            }
+        }
+        else
+        {
+            lastTimelineRect_ = RECT{0, 0, 0, 0};
+
+            for (auto& rect : lastButtonRects_)
+            {
+                rect = RECT{0, 0, 0, 0};
+            }
+        }
+    }
+    else
+    {
+        lastPlaybackHeaderRect_ = RECT{0, 0, 0, 0};
         lastTimelineRect_ = RECT{0, 0, 0, 0};
-    }
 
-
-    // =========================================================
-    // Maus-Bedienleiste
-    // =========================================================
-    //
-    // Eigener Streifen direkt unter der Timeline. Ruft ausschliesslich
-    // dieselben PlaybackController-Funktionen wie die Hotkeys auf (siehe
-    // onToolbarButtonPressed()) - keine eigene Playback-Logik.
-
-    if (toolbarH > 0)
-    {
-        RECT toolbarRect{
-            0,
-            destH + timelineH,
-            destW,
-            destH + timelineH + toolbarH
-        };
-
-        drawToolbar(
-            drawDc,
-            toolbarRect
-        );
-    }
-    else
-    {
         for (auto& rect : lastButtonRects_)
         {
             rect = RECT{0, 0, 0, 0};
         }
+    }
+
+    barY += playbackBarH;
+
+
+    // --- Status ------------------------------------------------------
+
+    if (statusBarH > 0)
+    {
+        RECT headerRect{
+            0,
+            barY,
+            destW,
+            barY + std::min(kBarHeaderHeight, statusBarH)
+        };
+
+        drawBarHeader(
+            drawDc,
+            headerRect,
+            ViewerBar::Status,
+            "STATUS",
+            statusBarExpanded_
+        );
+
+        int contentH =
+            statusBarH - (headerRect.bottom - headerRect.top);
+
+        if (contentH > 0)
+        {
+            RECT contentRect{
+                0,
+                headerRect.bottom,
+                destW,
+                headerRect.bottom + contentH
+            };
+
+            drawPlaceholderContent(
+                drawDc,
+                contentRect,
+                "Statusanzeige (Platzhalter - folgt in Phase 2)"
+            );
+        }
+    }
+    else
+    {
+        lastStatusHeaderRect_ = RECT{0, 0, 0, 0};
     }
 
 
@@ -1809,6 +1981,184 @@ int result =
         hwnd,
         &ps
     );
+}
+
+
+void VideoViewer::drawBarHeader(
+    HDC dc,
+    const RECT& rect,
+    ViewerBar bar,
+    const char* label,
+    bool expanded)
+{
+    // Etwas heller als der Timeline-/Toolbar-/Platzhalter-Hintergrund,
+    // damit der Header optisch als eigenstaendiger Klick-Bereich erkennbar
+    // bleibt.
+    HBRUSH backgroundBrush =
+        CreateSolidBrush(RGB(45, 45, 45));
+
+    FillRect(
+        dc,
+        &rect,
+        backgroundBrush
+    );
+
+    DeleteObject(backgroundBrush);
+
+
+    HFONT font =
+        static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+    HGDIOBJ oldFont =
+        SelectObject(dc, font);
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(220, 220, 220));
+
+    const int margin = 8;
+
+    RECT labelRect = rect;
+    labelRect.left += margin;
+
+    std::wstring wlabel(
+        label,
+        label + std::strlen(label)
+    );
+
+    DrawTextW(
+        dc,
+        wlabel.c_str(),
+        -1,
+        &labelRect,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE
+    );
+
+    // Auf-/Zuklapp-Pfeil rechtsbuendig im selben Header-Rechteck.
+    RECT indicatorRect = rect;
+    indicatorRect.right -= margin;
+
+    const wchar_t* indicator =
+        expanded
+        ? L"\u25B2" // ▲
+        : L"\u25BC"; // ▼
+
+    DrawTextW(
+        dc,
+        indicator,
+        -1,
+        &indicatorRect,
+        DT_RIGHT | DT_VCENTER | DT_SINGLELINE
+    );
+
+    SelectObject(dc, oldFont);
+
+
+    // Rechteck fuer den nachfolgenden Klick-Hit-Test merken
+    // (siehe handleBarHeaderClick()).
+    RECT* target = nullptr;
+
+    switch (bar)
+    {
+        case ViewerBar::Analysis:
+            target = &lastAnalysisHeaderRect_;
+            break;
+
+        case ViewerBar::Playback:
+            target = &lastPlaybackHeaderRect_;
+            break;
+
+        case ViewerBar::Status:
+            target = &lastStatusHeaderRect_;
+            break;
+    }
+
+    if (target)
+        *target = rect;
+}
+
+
+void VideoViewer::drawPlaceholderContent(
+    HDC dc,
+    const RECT& rect,
+    const char* label)
+{
+    // Bewusst nur Text, keinerlei Interaktion - dient ausschliesslich
+    // dazu, den Layout-Prototypen (Groesse/Auf-Zuklappen der Leisten)
+    // sichtbar zu machen. Echte Inhalte (Analyse-Werkzeugleiste,
+    // Statusanzeige) folgen in einem spaeteren Schritt.
+    HBRUSH backgroundBrush =
+        CreateSolidBrush(RGB(32, 32, 32));
+
+    FillRect(
+        dc,
+        &rect,
+        backgroundBrush
+    );
+
+    DeleteObject(backgroundBrush);
+
+
+    HFONT font =
+        static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+    HGDIOBJ oldFont =
+        SelectObject(dc, font);
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(150, 150, 150));
+
+    const int margin = 8;
+
+    RECT textRect = rect;
+    textRect.left += margin;
+
+    std::wstring wlabel(
+        label,
+        label + std::strlen(label)
+    );
+
+    DrawTextW(
+        dc,
+        wlabel.c_str(),
+        -1,
+        &textRect,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE
+    );
+
+    SelectObject(dc, oldFont);
+}
+
+
+bool VideoViewer::handleBarHeaderClick(
+    int x,
+    int y)
+{
+    auto hit = [x, y](const RECT& r)
+    {
+        return r.right > r.left &&
+            x >= r.left && x < r.right &&
+            y >= r.top && y < r.bottom;
+    };
+
+    if (hit(lastAnalysisHeaderRect_))
+    {
+        analysisBarExpanded_ = !analysisBarExpanded_;
+        return true;
+    }
+
+    if (hit(lastPlaybackHeaderRect_))
+    {
+        playbackBarExpanded_ = !playbackBarExpanded_;
+        return true;
+    }
+
+    if (hit(lastStatusHeaderRect_))
+    {
+        statusBarExpanded_ = !statusBarExpanded_;
+        return true;
+    }
+
+    return false;
 }
 
 

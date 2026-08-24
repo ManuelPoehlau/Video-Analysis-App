@@ -128,6 +128,51 @@ private:
 
     void releaseBackBuffer();
 
+    // ---------------------------------------------------------
+    // Phase 2 Layout-Prototyp: drei einklappbare Leisten unterhalb des
+    // Videos (Analyse / Playback / Status), siehe docs/viewer/
+    // VIEWER_ROADMAP.md. Reine Darstellungs-/Klapplogik - fuer den
+    // Playback-Inhalt werden ausschliesslich die bereits vorhandenen
+    // drawTimeline()/drawToolbar()-Funktionen wiederverwendet, keine neue
+    // Analyse- oder Playback-Logik.
+    // ---------------------------------------------------------
+
+    enum class ViewerBar {
+        Analysis,
+        Playback,
+        Status
+    };
+
+    // Zeichnet den immer sichtbaren Header (Titel + Auf-/Zuklapp-Pfeil)
+    // einer Leiste in das uebergebene Rechteck und merkt sich dessen
+    // Position fuer den nachfolgenden Klick-Hit-Test (siehe
+    // handleBarHeaderClick()).
+    void drawBarHeader(
+        HDC dc,
+        const RECT& rect,
+        ViewerBar bar,
+        const char* label,
+        bool expanded
+    );
+
+    // Zeichnet einen einfachen Platzhalter-Inhalt (nur Text, keine
+    // Interaktion) fuer die Analyse-/Status-Leiste. Bewusst ohne jede
+    // Analyse-/Playback-Logik - dient ausschliesslich dazu, den Layout-
+    // Prototypen sichtbar/testbar zu machen (siehe Auftrag: "Ziel dieses
+    // Schrittes ist ausschliesslich: Layout sichtbar testen koennen").
+    void drawPlaceholderContent(
+        HDC dc,
+        const RECT& rect,
+        const char* label
+    );
+
+    // Prueft, ob (x, y) auf einem der drei zuletzt gezeichneten Bar-
+    // Header liegt, und toggelt ggf. dessen Auf-/Zugeklappt-Zustand. Gibt
+    // true zurueck, falls ein Header getroffen wurde (Aufrufer soll dann
+    // keinen weiteren Klick - Toolbar/Timeline/Analyse-Overlay - mehr
+    // auswerten). Hat bewusst Vorrang vor allen anderen Klick-Zielen.
+    bool handleBarHeaderClick(int x, int y);
+
 private:
     PlaybackController& playback_;
 
@@ -169,6 +214,32 @@ private:
     // (Client-Koordinaten), Index = ToolbarButton. Breite/Hoehe 0 fuer
     // Eintraege, solange noch nichts gezeichnet wurde.
     RECT lastButtonRects_[static_cast<size_t>(ToolbarButton::Count)]{};
+
+    // ---------------------------------------------------------
+    // Phase 2 Layout-Prototyp: Bar-Zustand (Analyse/Playback/Status)
+    // ---------------------------------------------------------
+
+    // Hoehe des immer sichtbaren Bar-Headers (Titel + Auf-/Zuklapp-Pfeil).
+    static constexpr int kBarHeaderHeight = 22;
+
+    // Hoehe des Platzhalter-Inhalts der Analyse- bzw. Status-Leiste, wenn
+    // aufgeklappt. Die Playback-Leiste hat keinen eigenen Konstanten-Wert
+    // dafuer - ihr Inhalt ist die bestehende Timeline+Bedienleiste
+    // (kTimelineHeight + kToolbarHeight, siehe oben).
+    static constexpr int kAnalysisContentHeight = 34;
+    static constexpr int kStatusContentHeight = 24;
+
+    // Initial sind alle drei Leisten aufgeklappt (siehe Auftrag).
+    bool analysisBarExpanded_ = true;
+    bool playbackBarExpanded_ = true;
+    bool statusBarExpanded_ = true;
+
+    // Zuletzt in onPaint()/drawBarHeader() berechnete Header-Rechtecke
+    // (Client-Koordinaten), fuer den Klick-Hit-Test in
+    // handleBarHeaderClick(). Breite/Hoehe 0, solange nicht gezeichnet.
+    RECT lastAnalysisHeaderRect_{};
+    RECT lastPlaybackHeaderRect_{};
+    RECT lastStatusHeaderRect_{};
 
     std::atomic<ViewerWindowMode>
         requestedWindowMode_{ViewerWindowMode::Normal};
