@@ -20,6 +20,8 @@
 //     cameraHighSpeed=<0|1>
 //     maxSize=<px>           (nur display)
 //     captureOrientation=<0|90|180|270>
+//     bufferSeconds=<s>      (Laenge des Ringpuffers ab dem naechsten START; Default 25,
+//                             fuers Face Tracking reicht 1 - spart RAM: 720p ca. 2 GB -> 80 MB)
 //     record=<0|1>           (1 = beim naechsten START den rohen H.264-Stream
 //                             ohne Re-Encoding als .mkv mitschreiben)
 //     recordPath=<pfad>      (Zielpfad der .mkv; darf Leerzeichen enthalten,
@@ -58,6 +60,7 @@
 #include <cctype>
 
 #include "CaptureSession.h"
+#include "FrameFeedServer.hpp"
 #include "ScrcpyCaptureSink.hpp"
 #include "ScrcpyStreamSource.h"
 #include "SessionRecorder.h"
@@ -103,6 +106,7 @@ struct ServiceState {
     std::string cfgDeviceSerial;
 
     std::string cfgCameraId;
+    double cfgBufferSeconds = 25.0;
     std::string cfgCameraFacing = "back";
     std::string cfgCameraSize = "1280x720";
     int cfgCameraFps = 30;
@@ -188,6 +192,12 @@ std::string handleConfigure(ServiceState& state, const std::string& args) {
         }
         else if (key == "captureOrientation") {
             state.cfgCaptureOrientation = std::atoi(value.c_str());
+        }
+        else if (key == "bufferSeconds") {
+            const double seconds = std::atof(value.c_str());
+            if (seconds > 0.0) {
+                state.cfgBufferSeconds = seconds;
+            }
         }
         else if (key == "record") {
             state.cfgRecord =
@@ -288,6 +298,16 @@ std::string handleStart(ServiceState& state) {
     // RingBufferEngine fuer den neuen Trainingsstart wieder Frames
     // akzeptieren.
     state.playback->returnToLive();
+
+    // Ringpufferlaenge (bufferSeconds) erst hier anwenden: reconfigure()
+    // verwirft den Pufferinhalt, und vor START ist ohnehin keine Session aktiv.
+    if (state.engine->config().durationSeconds != state.cfgBufferSeconds) {
+        rbe::RingBufferConfig bufferCfg = state.engine->config();
+        bufferCfg.durationSeconds = state.cfgBufferSeconds;
+        state.engine->reconfigure(bufferCfg);
+        std::cout << "Ringpuffer: " << state.cfgBufferSeconds << " s ("
+                  << state.engine->capacity() << " Bilder)\n";
+    }
 
     bool ok = state.session->start();
 
@@ -611,7 +631,7 @@ int main(int argc, char** argv) {
 
     rbe::RingBufferConfig cfg;
 
-    cfg.durationSeconds = 25.0;
+    cfg.durationSeconds = state.cfgBufferSeconds; // per CONFIGURE bufferSeconds= aenderbar
     cfg.maxExpectedFps = 30;
 
     rbe::RingBufferEngine engine(cfg);
@@ -637,6 +657,13 @@ int main(int argc, char** argv) {
            "CURRENT_SEQ, SET_DELAY_FRAMES, SET_WINDOW_MODE, "
            "SET_ALWAYS_ON_TOP\n";
 
+    // Bild-Pipe fuer lokale Konsumenten (MediaPipe-Experiment in Mirai-Bastel).
+    // Lebt wie der IPC-Thread bis zum Prozessende (bewusst nie geloescht).
+    auto* frameFeed = new FrameFeedServer();
+    engine.addObserver(frameFeed);
+    frameFeed->start();
+    std::wcout << L"Bild-Pipe bereit: " << FrameFeedServer::kPipeName << L"\n";
+
     std::thread ipcThread(
         ipcThreadMain,
         &state);
@@ -659,6 +686,7 @@ int main(int argc, char** argv) {
             state.session->stop();
         }
     }
+    engine.removeObserver(frameFeed);
 
     std::cout
         << "Viewer geschlossen, Capture gestoppt.\n";

@@ -119,6 +119,24 @@ werden – das ist der ganze Sinn der `IFrameSink`-Grenze.
   Instanzen denselben `RingBufferEngine` parallel lesen (z. B. Trainer-
   Ansicht und Analyse-Ansicht gleichzeitig, unabhängig voneinander pausiert).
 
+## Bild-Pipe für externe Konsumenten (`FrameFeedServer`, capture_service)
+
+`examples/FrameFeedServer.hpp` ist der erste echte `IFrameObserver`: Er gibt das jeweils **neueste** Bild über die
+Named Pipe `\\.\pipe\ScrcpyDartTrainerFrames` an einen lokalen Konsumenten (das MediaPipe-Experiment in
+Mirai-Bastel, `experiments/face_tracking_mediapipe/phone_source.py`). Der Konsument fragt `NEXT <lastSeq> <timeoutMs>`,
+der Dienst antwortet mit einem 64-Byte-Kopf (Sequenz, `captureTime` und Sendezeit in steady_clock-µs, Breite, Höhe,
+Stride, Format, Bytes) plus den BGR24-Pixeln, oder nach `timeoutMs` mit Status 1 (kein neueres Bild).
+
+- Keine Warteschlange: `onFrameAvailable()` tauscht nur einen `shared_ptr`; der Capture-Thread wartet nie auf den
+  Konsumenten. Verpasste Bilder = Lücken in der Sequenz.
+- Die Steuer-Pipe `ScrcpyDartTrainerCapture` und das AHK bleiben unverändert; der Konsument startet die Kamera bei
+  Bedarf mit denselben Befehlen (`CONFIGURE ... bufferSeconds=1`, `START`, `STOP`).
+- `CONFIGURE bufferSeconds=<s>` stellt die Ringpufferlänge ab dem nächsten START ein (Default 25 s fürs Training;
+  1 s reicht fürs Face Tracking: 1280×720 ca. 110 MB statt ca. 2 GB).
+- Pausierter Viewer (Space/Step) = keine neuen Bilder, auch nicht für den Konsumenten.
+
+Architektur-Audit: Mirai-Bastel `docs/research/PHONE_CAMERA_MEDIAPIPE_SOURCE_AUDIT_2026-12-17.md`.
+
 ## Erste echte Quelle: scrcpy-Fenster per Fenstertitel (Windows)
 
 `examples/WindowCaptureSource.hpp` + `examples/window_capture_demo.cpp` sind
