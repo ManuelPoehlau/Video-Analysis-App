@@ -191,11 +191,30 @@ ToggleAlwaysOnTopFromUi(*)
 StopScrcpy(*)
 {
     global recordStartTime
+    global sessionFolder
+    global currentDelay
+    global bufferSeconds
+    global clipLength
+    global audioEnabled
 
 
     ; STOP antwortet erst, wenn der Capture-Service die session.mkv
     ; finalisiert hat - danach darf sofort exportiert werden.
     CaptureIpcStop()
+
+
+    ; Aufnahme-Einstellungen in die Session schreiben, damit die
+    ; Analyse/der Export spaeter mit den damals gueltigen Werten
+    ; rechnet (nicht mit den aktuellen Regler-Werten).
+    if(sessionFolder != "" && recordStartTime != 0)
+    {
+        metaFile := sessionFolder "\session_meta.ini"
+
+        IniWrite(currentDelay, metaFile, "Meta", "Delay")
+        IniWrite(bufferSeconds, metaFile, "Meta", "Buffer")
+        IniWrite(clipLength, metaFile, "Meta", "ClipLength")
+        IniWrite(audioEnabled ? 1 : 0, metaFile, "Meta", "Audio")
+    }
 
 
 	recordStartTime := 0

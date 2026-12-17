@@ -17,14 +17,10 @@ ShowTrainingMode(*)
     global startBtn
     global stopBtn
     global sessionMgrBtn
-    global analysisPanel
     global analysisPlayerPlaceholder
-    global analysisSessionText
-    global analysisSessionDDL
-    global analysisClipText
-    global analysisClipLV
-    global analysisMarkerText
-    global analysisMarkerLV
+
+    ; Ein aktiver Player-Fullscreen wird beim Moduswechsel beendet
+    ExitPlayerFullscreen()
 
     currentMode := "Training"
 
@@ -46,14 +42,9 @@ ShowTrainingMode(*)
     stopBtn.Visible := true
     sessionMgrBtn.Visible := true
 
-    analysisPanel.Visible := false
     analysisPlayerPlaceholder.Visible := false
-    analysisSessionText.Visible := false
-    analysisSessionDDL.Visible := false
-    analysisClipText.Visible := false
-    analysisClipLV.Visible := false
-    analysisMarkerText.Visible := false
-    analysisMarkerLV.Visible := false
+
+    SetAnalysisControlsVisible(false)
 }
 
 
@@ -77,14 +68,7 @@ ShowAnalysisMode(*)
     global startBtn
     global stopBtn
     global sessionMgrBtn
-    global analysisPanel
     global analysisPlayerPlaceholder
-    global analysisSessionText
-    global analysisSessionDDL
-    global analysisClipText
-    global analysisClipLV
-    global analysisMarkerText
-    global analysisMarkerLV
 
     currentMode := "Analyse"
 
@@ -106,14 +90,9 @@ ShowAnalysisMode(*)
     stopBtn.Visible := false
     sessionMgrBtn.Visible := false
 
-    analysisPanel.Visible := true
     analysisPlayerPlaceholder.Visible := true
-    analysisSessionText.Visible := true
-    analysisSessionDDL.Visible := true
-    analysisClipText.Visible := true
-    analysisClipLV.Visible := true
-    analysisMarkerText.Visible := true
-    analysisMarkerLV.Visible := true
+
+    SetAnalysisControlsVisible(true)
 
     LoadAnalysisSessions()
 
