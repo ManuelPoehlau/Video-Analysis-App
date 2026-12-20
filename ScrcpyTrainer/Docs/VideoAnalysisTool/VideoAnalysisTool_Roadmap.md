@@ -28,6 +28,16 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 
 ---
 
+# Stand (Dezember 2026)
+
+- Aktuelle Oberfläche: `ScrcpyTrainer_V0_7_7.ahk`
+- Livebild kommt nicht mehr aus `scrcpy.exe`, sondern aus dem eigenen C++-Dienst
+  `rbe_capture_service` (Ringpuffer, Delay, Pause/Einzelbild, Zeichenwerkzeuge,
+  Aufnahme als `session.mkv` ohne Neukodierung). Die AHK-Oberfläche steuert ihn per Named Pipe.
+- Offen: PR #2 (Analyse-Player mit Timeline und Markern, V0.7.8), noch nicht unter Windows getestet.
+
+---
+
 # Version 0.5.x (Grundsystem)
 
 ## Aufnahme
@@ -67,19 +77,19 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 
 ## Aufnahme
 
-- [ ] Audio aufnehmen (optional)
+- [ ] Audio aufnehmen (optional) – Checkbox vorhanden, im neuen Capture-Dienst noch deaktiviert
 - [ ] Audio in Clips übernehmen
 
 ## Clip-Einstellungen
 
-- [ ] Clip-Länge einstellbar
-- [ ] Bedienpuffer einstellbar
-- [ ] Marker-Verzögerung einstellbar
+- [x] Clip-Länge einstellbar
+- [x] Bedienpuffer einstellbar
+- [x] Marker-Verzögerung einstellbar
 
 ## Marker
 
-- [ ] Marker-Datei speichern
-- [ ] Marker beim Laden einer Session anzeigen
+- [x] Marker-Datei speichern
+- [x] Marker beim Laden einer Session anzeigen
 
 ---
 
@@ -87,15 +97,15 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 
 ## Sessionverwaltung
 
-- [ ] Sessions öffnen
-- [ ] Sessions löschen
-- [ ] Sessions umbenennen
+- [x] Sessions öffnen
+- [x] Sessions löschen
+- [x] Sessions umbenennen
 
 ## Clips
 
-- [ ] Clip-Liste
-- [ ] Clip direkt öffnen
-- [ ] Clip löschen
+- [x] Clip-Liste
+- [x] Clip direkt öffnen
+- [x] Clip löschen
 
 ## Notizen
 
@@ -108,11 +118,11 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 
 ## Analyse
 
-- [ ] Frame für Frame
-- [ ] Einzelbild vor/zurück
+- [x] Frame für Frame
+- [x] Einzelbild vor/zurück
 - [ ] Zoom
-- [ ] Linien einzeichnen
-- [ ] Referenzlinien
+- [x] Linien einzeichnen (auch Punkte, Winkel, Zeitmessung)
+- [x] Referenzlinien (horizontale/vertikale Hilfslinien)
 
 ## Vergleich
 
@@ -127,14 +137,14 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 ## Benutzeroberfläche
 
 - [ ] Komplettes GUI redesign
-- [ ] Scrcpy-Fenster integrieren
+- [ ] Live-Viewer integrieren (ersetzt das frühere scrcpy-Fenster)
 - [ ] Ein gemeinsames Hauptfenster
 - [ ] Statusleiste
 - [ ] Toolbar
 
 ## Struktur
 
-- [ ] Projekt in mehrere AHK-Dateien aufteilen
+- [x] Projekt in mehrere AHK-Dateien aufteilen
 - [ ] Code bereinigen
 - [ ] Kommentare überarbeiten
 
