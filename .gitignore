@@ -1,0 +1,34 @@
+# Build-Ausgaben
+build/
+*.exe
+*.obj
+*.o
+*.a
+*.dll
+
+# Archive (Code gehoert direkt ins Repo, nicht gezippt)
+*.zip
+*.7z
+
+# Test- und Debug-Ausgaben der Demos
+*.h264
+*.ppm
+*.rgb
+*.log
+capture_test.bmp
+scrcpy_capture_test.bmp
+playback_minus5sec.bmp
+
+# Laufzeitdaten des Trainers (Videos, Marker, Clips)
+ScrcpyTrainer/Sessions/
+ScrcpyTrainer/Recordings/
+ScrcpyTrainer/Clips/
+*.mkv
+*.mp4
+
+# Windows-/Editor-Reste
+* - Kopie*
+Thumbs.db
+desktop.ini
+.obsidian/
+.vscode/

@@ -10,9 +10,9 @@ endif()
 
 # Analyse-Overlay-Modul: eigenstaendig, liegt als Geschwister-Ordner neben
 # diesem Projekt (../analysis), analog zu VIDEO_CAPTURE_SOURCE_DIR weiter
-# unten. Bewusst nicht Teil dieses Repos - siehe analyse-overlay.md fuer
-# die Architekturentscheidung (getrennt vom Capture-/Playback-Stack, nur
-# ueber PlaybackTimestampProvider.hpp als duenner Adapter verbunden).
+# unten. Getrennt vom Capture-/Playback-Stack, nur ueber
+# PlaybackTimestampProvider.hpp als duenner Adapter verbunden. Der Ordner
+# muss klein geschrieben sein (passt zu #include "analysis/...").
 set(ANALYSIS_DIR ${CMAKE_SOURCE_DIR}/../analysis)
 
 add_library(rbe STATIC
@@ -54,10 +54,9 @@ if(WIN32)
     target_link_libraries(rbe_live_viewer_demo PRIVATE rbe gdi32 user32)
 
     # VideoCaptureSource: eigenstaendiges Modul, liegt als Geschwister-Ordner
-    # neben diesem Projekt (../VideoCaptureSource/Capture). Bewusst NICHT
-    # Teil dieses Repos - siehe video-capture-source.md fuer die
-    # Architekturentscheidung (unabhaengig kompilierbar, nur ueber
-    # ScrcpyCaptureSink.hpp als duenner Adapter verbunden).
+    # neben diesem Projekt (../VideoCaptureSource/Capture). Unabhaengig
+    # kompilierbar, nur ueber ScrcpyCaptureSink.hpp als duenner Adapter
+    # verbunden.
     set(VIDEO_CAPTURE_SOURCE_DIR ${CMAKE_SOURCE_DIR}/../VideoCaptureSource/Capture)
 
     if(EXISTS ${VIDEO_CAPTURE_SOURCE_DIR}/ScrcpyStreamSource.cpp)
