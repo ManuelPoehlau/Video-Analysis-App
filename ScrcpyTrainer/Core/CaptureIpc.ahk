@@ -1,220 +1,578 @@
-; =========================
-; Capture-IPC (Named Pipe zu rbe_capture_service.exe)
-; =========================
+; ============================================================
+; Capture IPC
+; ScrcpyDartTrainer -> rbe_capture_service.exe
 ;
-; rbe_capture_service.exe vereint Live-Ansicht (VideoViewer-Fenster) und
-; Fernsteuerung in einem Prozess/einer CaptureSession - ersetzt das alte
-; scrcpy.exe im Training (siehe PROJEKTSTATUS.md, Option A).
-;
-; Uebernimmt:
-;   - Server-Prozess automatisch starten, falls er nicht schon laeuft
-;   - Warten, bis die Pipe bereit ist (adb push + Serverstart brauchen
-;     ein paar Sekunden)
-;   - PATH um die FFmpeg-DLLs (MSYS2 UCRT64) erweitern, damit die .exe
-;     auch ausserhalb einer MSYS2-Shell laeuft
-;
-; Kein manuelles Oeffnen von MSYS2/PowerShell mehr noetig.
+; Automatische Wireless-ADB-Verbindung über mDNS
+; ============================================================
 
 global CAPTURE_PIPE_NAME := "\\.\pipe\ScrcpyDartTrainerCapture"
 
-; --- Pfade - bei Bedarf einmalig anpassen (gleiche Werte wie im AHK-Build-Launcher) ---
 global CAPTURE_SERVER_EXE      := "C:\Users\Manuel\Projects\ringbuffer_engine\build\rbe_capture_service.exe"
-global CAPTURE_SCRCPY_SERVER   := "C:\users\manuel\scrcpy\scrcpy-server"
-global CAPTURE_SCRCPY_VERSION  := "3.3.4"
-global CAPTURE_UCRT64_BIN      := "C:\msys64\ucrt64\bin"   ; enthaelt die FFmpeg-DLLs
+global CAPTURE_SCRCPY_SERVER   := "C:\Users\Manuel\scrcpy\scrcpy-server"
+global CAPTURE_SCRCPY_VERSION  := "3.3.3"
+global CAPTURE_UCRT64_BIN      := "C:\msys64\ucrt64\bin"
+global CAPTURE_ADB_EXE         := "C:\Users\Manuel\scrcpy\adb.exe"
 
-; PATH einmalig fuer diesen AHK-Prozess erweitern (wirkt auch auf alles,
-; was AHK per Run() startet, inklusive unseres Server-Prozesses).
 EnvSet("PATH", CAPTURE_UCRT64_BIN . ";" . EnvGet("PATH"))
 
 
-; Sendet ein Kommando, liefert die Antwortzeile (ohne Zeilenumbruch) oder
-; "" falls der Server nicht erreichbar ist. Oeffnet/schliesst die Pipe pro
-; Aufruf - einfach genug fuer seltene Marker-/Start-Stop-Anfragen, kein
-; Dauerhalten der Verbindung noetig.
+; ============================================================
+; ADB
+; ============================================================
+CaptureAdbRun(arguments, timeout := 5000)
+{
+    global CAPTURE_ADB_EXE
+
+    tempFile := A_Temp "\capture_adb_" A_TickCount ".txt"
+
+    ; cmd.exe braucht bei einem komplett gequoteten EXE-Pfad
+    ; eine zusätzliche Ebene von Anführungszeichen.
+    command :=
+        A_ComSpec
+        . ' /D /C ""'
+        . CAPTURE_ADB_EXE
+        . '" '
+        . arguments
+        . ' > "'
+        . tempFile
+        . '" 2>&1"'
+
+    try
+    {
+        RunWait(
+            command,
+            ,
+            "Hide"
+        )
+    }
+    catch as err
+    {
+        try FileDelete(tempFile)
+        return ""
+    }
+
+    output := ""
+
+    if FileExist(tempFile)
+    {
+        try
+        {
+            output := FileRead(
+                tempFile,
+                "UTF-8"
+            )
+        }
+        catch
+        {
+            output := ""
+        }
+
+        try FileDelete(tempFile)
+    }
+
+    return output
+}
+
+
+; ============================================================
+; Bereits verbundenes WLAN-Gerät suchen
+;
+; Liefert z.B.:
+;   192.168.3.112:42045
+;
+; oder "" wenn kein WLAN-ADB-Gerät verbunden ist.
+; ============================================================
+
+CaptureAdbFindWirelessDevice()
+{
+    devices := CaptureAdbRun("devices")
+
+    for line in StrSplit(devices, "`n")
+    {
+        line := Trim(line)
+
+        if (
+            line != ""
+            && !InStr(line, "List of devices")
+            && InStr(line, "`tdevice")
+        )
+        {
+            parts := StrSplit(
+                RegExReplace(line, "\s+", " "),
+                " "
+            )
+
+            if (parts.Length >= 2)
+            {
+                serial := parts[1]
+
+                ; WLAN-ADB-Serials enthalten normalerweise
+                ; IP:Port, z.B. 192.168.3.112:42045
+                if InStr(serial, ":")
+                    return serial
+            }
+        }
+    }
+
+    return ""
+}
+
+
+; ============================================================
+; Wireless Debugging automatisch finden
+;
+; Liefert die verwendete ADB-Geräte-ID oder "" bei Fehler.
+; ============================================================
+
+CaptureIpcEnsureWirelessAdb()
+{
+    ; --------------------------------------------------------
+    ; 1. Prüfen, ob bereits ein WLAN-ADB-Gerät verbunden ist
+    ; --------------------------------------------------------
+
+    wirelessDevice := CaptureAdbFindWirelessDevice()
+
+    if (wirelessDevice != "")
+        return wirelessDevice
+
+
+    ; --------------------------------------------------------
+    ; 2. mDNS-Dienste suchen
+    ; --------------------------------------------------------
+
+    output := CaptureAdbRun("mdns services")
+
+    if (output = "")
+    {
+        TrayTip(
+            "Wireless ADB",
+            "adb mdns services konnte nicht ausgeführt werden.",
+            5
+        )
+
+        return ""
+    }
+
+
+    address := ""
+
+    for line in StrSplit(output, "`n")
+    {
+        line := Trim(line)
+
+        ; Erwartetes Format:
+        ;
+        ; adb-xxxx     _adb-tls-connect._tcp   192.168.3.112:42045
+        ;
+        if InStr(line, "_adb-tls-connect._tcp")
+        {
+            parts := StrSplit(
+                RegExReplace(line, "\s+", " "),
+                " "
+            )
+
+            if (parts.Length >= 3)
+            {
+                address := parts[3]
+                break
+            }
+        }
+    }
+
+
+    ; --------------------------------------------------------
+    ; Kein Gerät gefunden
+    ; --------------------------------------------------------
+
+    if (address = "")
+    {
+        TrayTip(
+            "Wireless ADB",
+            "Kein Wireless-Debugging-Gerät gefunden.",
+            5
+        )
+
+        return ""
+    }
+
+
+    ; --------------------------------------------------------
+    ; 3. Verbindung herstellen
+    ; --------------------------------------------------------
+
+    TrayTip(
+        "Wireless ADB",
+        "Verbinde mit " address "...",
+        3
+    )
+
+    connectOutput := CaptureAdbRun(
+        "connect " address,
+        10000
+    )
+
+    Sleep(500)
+
+
+    ; --------------------------------------------------------
+    ; 4. Verbindung überprüfen
+    ; --------------------------------------------------------
+
+    wirelessDevice := CaptureAdbFindWirelessDevice()
+
+    if (wirelessDevice != "")
+    {
+        TrayTip(
+            "Wireless ADB",
+            "Smartphone verbunden: " wirelessDevice,
+            2
+        )
+
+        return wirelessDevice
+    }
+
+
+    TrayTip(
+        "Wireless ADB",
+        "Verbindung zu " address " fehlgeschlagen.`n`n"
+        . connectOutput,
+        6
+    )
+
+    return ""
+}
+
+
+; ============================================================
+; Öffentliche Funktion für TrainingUI
+;
+; Wird vom Button "WLAN verbinden" aufgerufen.
+;
+; Rückgabe:
+;   true  = WLAN-ADB verbunden
+;   false = keine Verbindung
+; ============================================================
+
+CaptureIpcConnectWifi()
+{
+    deviceSerial := CaptureIpcEnsureWirelessAdb()
+
+    return deviceSerial != ""
+}
+
+
+; ============================================================
+; WLAN-Status für TrainingUI
+; ============================================================
+
+CaptureAdbWifiStatus()
+{
+    deviceSerial := CaptureAdbFindWirelessDevice()
+
+    if (deviceSerial != "")
+        return "Verbunden: " deviceSerial
+
+    return "Nicht verbunden"
+}
+
+
+; ============================================================
+; Named Pipe
+; ============================================================
+
 CaptureIpcSendCommand(command)
 {
     global CAPTURE_PIPE_NAME
 
-    hFile := DllCall("CreateFile", "Str", CAPTURE_PIPE_NAME,
-        "UInt", 0xC0000000,   ; GENERIC_READ | GENERIC_WRITE
+    hFile := DllCall(
+        "CreateFile",
+        "Str", CAPTURE_PIPE_NAME,
+        "UInt", 0xC0000000,
         "UInt", 0,
         "Ptr", 0,
-        "UInt", 3,             ; OPEN_EXISTING
-        "UInt", 0x80,          ; FILE_ATTRIBUTE_NORMAL
+        "UInt", 3,
+        "UInt", 0x80,
         "Ptr", 0,
-        "Ptr")
+        "Ptr"
+    )
 
     if (hFile = -1)
-        return ""              ; Server laeuft nicht / Pipe nicht da
+        return ""
 
     data := command "`n"
-    bytesWritten := 0
-    DllCall("WriteFile", "Ptr", hFile, "AStr", data, "UInt", StrLen(data),
-        "UInt*", &bytesWritten, "Ptr", 0)
 
-    buf := Buffer(512, 0)
+    bytesWritten := 0
+
+    ok := DllCall(
+        "WriteFile",
+        "Ptr", hFile,
+        "AStr", data,
+        "UInt", StrLen(data),
+        "UInt*", &bytesWritten,
+        "Ptr", 0
+    )
+
+    if (!ok)
+    {
+        DllCall("CloseHandle", "Ptr", hFile)
+        return ""
+    }
+
+
+    buf := Buffer(4096, 0)
     bytesRead := 0
-    ok := DllCall("ReadFile", "Ptr", hFile, "Ptr", buf, "UInt", buf.Size,
-        "UInt*", &bytesRead, "Ptr", 0)
+
+    ok := DllCall(
+        "ReadFile",
+        "Ptr", hFile,
+        "Ptr", buf,
+        "UInt", buf.Size,
+        "UInt*", &bytesRead,
+        "Ptr", 0
+    )
 
     DllCall("CloseHandle", "Ptr", hFile)
 
     if (!ok || bytesRead = 0)
         return ""
 
-    return Trim(StrGet(buf, bytesRead, "UTF-8"), "`r`n")
+    return Trim(
+        StrGet(buf, bytesRead, "UTF-8"),
+        "`r`n"
+    )
 }
 
 
-; Liefert die aktuelle Sequenznummer, oder -1 falls Server nicht erreichbar
-; bzw. Antwort unerwartet.
-CaptureIpcGetCurrentSeq()
-{
-    response := CaptureIpcSendCommand("CURRENT_SEQ")
-    if (response = "" || SubStr(response, 1, 3) != "OK ")
-        return -1
-    return Integer(SubStr(response, 4))
-}
-
-
-; Prueft, ob die Pipe gerade erreichbar ist (Server laeuft UND ist bereit),
-; ohne eine echte Verbindung offen zu halten.
 CaptureIpcIsServerReady()
 {
     global CAPTURE_PIPE_NAME
-    ; WaitNamedPipe mit kurzem Timeout: liefert ungleich 0, wenn eine
-    ; Serverinstanz zum Verbinden bereitsteht.
-    return DllCall("WaitNamedPipe", "Str", CAPTURE_PIPE_NAME, "UInt", 200) != 0
+
+    return DllCall(
+        "WaitNamedPipe",
+        "Str", CAPTURE_PIPE_NAME,
+        "UInt", 200
+    ) != 0
 }
 
 
-; Startet den Server-Prozess, falls er nicht schon laeuft, und wartet bis
-; zu ~15 Sekunden, bis die Pipe tatsaechlich bereit ist (adb push +
-; Serverstart auf dem Geraet brauchen etwas Zeit). Liefert true/false.
+; ============================================================
+; Capture-Service starten
+; ============================================================
+
 CaptureIpcEnsureServerRunning()
 {
-    global CAPTURE_SERVER_EXE, CAPTURE_SCRCPY_SERVER, CAPTURE_SCRCPY_VERSION
+    global CAPTURE_SERVER_EXE
+    global CAPTURE_SCRCPY_SERVER
+    global CAPTURE_SCRCPY_VERSION
 
     if (CaptureIpcIsServerReady())
         return true
 
+
     if !ProcessExist("rbe_capture_service.exe")
     {
-        cmd := '"' CAPTURE_SERVER_EXE '" "' CAPTURE_SCRCPY_SERVER '" ' CAPTURE_SCRCPY_VERSION
-        try {
-            Run(cmd)   ; bewusst NICHT minimiert/versteckt - das ist jetzt das Live-Bild-Fenster
-        } catch as err {
-            TrayTip("Capture-Server konnte nicht gestartet werden", err.Message)
+        cmd :=
+            '"' CAPTURE_SERVER_EXE '" "'
+            . CAPTURE_SCRCPY_SERVER '" '
+            . CAPTURE_SCRCPY_VERSION
+
+        try
+        {
+            Run(cmd)
+        }
+        catch as err
+        {
+            TrayTip(
+                "Capture-Service",
+                "Server konnte nicht gestartet werden.`n"
+                . err.Message,
+                6
+            )
+
             return false
         }
     }
 
-    ; Auf Bereitschaft warten (adb push + Serverstart auf dem Geraet)
-    loop 30
+
+    ; Bis zu 15 Sekunden warten
+
+    Loop 30
     {
         if (CaptureIpcIsServerReady())
             return true
+
         Sleep(500)
     }
 
-    TrayTip("Capture-Server nicht bereit", "Zeitüberschreitung beim Warten auf die Pipe")
+
+    TrayTip(
+        "Capture-Service",
+        "Named Pipe wurde nicht bereit.",
+        6
+    )
+
     return false
 }
 
 
-; Quelle (Kamera/Display, Aufloesung, FPS, ...) VOR dem naechsten START
-; setzen. paramsString: Leerzeichen-getrennte key=value-Paare, siehe
-; capture_service.cpp fuer die vollstaendige Liste.
+; ============================================================
+; Konfiguration
+; ============================================================
+
 CaptureIpcConfigure(paramsString)
 {
-    response := CaptureIpcSendCommand("CONFIGURE " . paramsString)
-    return (SubStr(response, 1, 2) = "OK")
+    response :=
+        CaptureIpcSendCommand(
+            "CONFIGURE " . paramsString
+        )
+
+    return SubStr(response, 1, 2) = "OK"
 }
 
 
-; Server sicherstellen + Capture starten. Liefert true bei Erfolg.
+; ============================================================
+; START
+; ============================================================
+
 CaptureIpcStart()
 {
+    ; --------------------------------------------------------
+    ; Capture-Service sicherstellen
+    ;
+    ; WICHTIG:
+    ; Wireless-ADB und CONFIGURE (inkl. deviceSerial) sind
+    ; bewusst NICHT mehr Teil dieser Funktion. Das passiert
+    ; genau einmal vorher am Aufrufort (StartScrcpy), damit
+    ; es exakt eine CONFIGURE- und eine START-Phase gibt.
+    ; --------------------------------------------------------
+
     if !CaptureIpcEnsureServerRunning()
         return false
 
-    response := CaptureIpcSendCommand("START")
-    return (SubStr(response, 1, 2) = "OK")
+
+    ; --------------------------------------------------------
+    ; Capture starten
+    ; --------------------------------------------------------
+
+    response :=
+        CaptureIpcSendCommand("START")
+
+    if (SubStr(response, 1, 2) = "OK")
+        return true
+
+
+    TrayTip(
+        "Capture",
+        "Capture-Start fehlgeschlagen.`n`n"
+        . response,
+        6
+    )
+
+    return false
 }
 
 
-; Capture stoppen. Der Server-PROZESS (inkl. Live-Bild-Fenster) bleibt
-; bewusst am Laufen - so ist er fuers naechste Training sofort bereit,
-; ohne erneuten adb-push/Serverstart-Aufwand.
+
+
+; ============================================================
+; STOP
+; ============================================================
+
 CaptureIpcStop()
 {
-    response := CaptureIpcSendCommand("STOP")
-    return (SubStr(response, 1, 2) = "OK")
+    response :=
+        CaptureIpcSendCommand("STOP")
+
+    return SubStr(response, 1, 2) = "OK"
 }
 
 
-; Setzt die Live-Verzoegerung als Frame-Anzahl im PlaybackController.
+; ============================================================
+; Aktuelle Sequenznummer
+; ============================================================
+
+CaptureIpcGetCurrentSeq()
+{
+    response :=
+        CaptureIpcSendCommand("CURRENT_SEQ")
+
+    if (
+        response = ""
+        || SubStr(response, 1, 3) != "OK "
+    )
+    {
+        return -1
+    }
+
+    try
+        return Integer(SubStr(response, 4))
+
+    catch
+        return -1
+}
+
+
+; ============================================================
+; Delay
+; ============================================================
+
 CaptureIpcSetDelayFrames(delayFrames)
 {
-    ; START trennt die vorherige Pipe-Verbindung. Der Service erzeugt die
-    ; naechste Instanz erst danach; deshalb kurz und begrenzt erneut versuchen.
-    loop 5
+    Loop 5
     {
-        response := CaptureIpcSendCommand("SET_DELAY_FRAMES " . delayFrames)
+        response :=
+            CaptureIpcSendCommand(
+                "SET_DELAY_FRAMES " . delayFrames
+            )
+
         if (SubStr(response, 1, 2) = "OK")
             return true
+
         Sleep(100)
     }
+
     return false
 }
 
 
-; =========================
-; Test-Hotkeys (temporaer, zum isolierten Durchtesten)
-; =========================
+; ============================================================
+; Fenster
+; ============================================================
+
 CaptureIpcSetWindowMode(mode)
 {
-    loop 5
+    Loop 5
     {
-        response := CaptureIpcSendCommand("SET_WINDOW_MODE " . mode)
+        response :=
+            CaptureIpcSendCommand(
+                "SET_WINDOW_MODE " . mode
+            )
+
         if (SubStr(response, 1, 2) = "OK")
             return true
+
         Sleep(100)
     }
+
     return false
 }
+
 
 CaptureIpcSetAlwaysOnTop(enabled)
 {
-    loop 5
+    Loop 5
     {
-        response := CaptureIpcSendCommand("SET_ALWAYS_ON_TOP " . (enabled ? "1" : "0"))
+        response :=
+            CaptureIpcSendCommand(
+                "SET_ALWAYS_ON_TOP "
+                . (enabled ? "1" : "0")
+            )
+
         if (SubStr(response, 1, 2) = "OK")
             return true
+
         Sleep(100)
     }
+
     return false
-}
-
-
-F7::
-{
-    if (CaptureIpcStart())
-    {
-        SoundBeep(1000, 60)
-        TrayTip("Capture gestartet", "F8 zum Stoppen, F9 fuer Marker")
-    }
-    else
-    {
-        SoundBeep(400, 300)
-        TrayTip("Capture-Start fehlgeschlagen", "Siehe Server-Fenster fuer Details")
-    }
-}
-
-F8::
-{
-    CaptureIpcStop()
-    SoundBeep(700, 60)
-    TrayTip("Capture gestoppt", "")
 }

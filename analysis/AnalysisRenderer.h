@@ -33,8 +33,11 @@ public:
     //           (beim echten VideoViewer: das Off-Screen-Double-Buffer-DC,
     //           VOR dem finalen BitBlt aufs Fenster).
     // sequence: die aktuell angezeigte Sequenznummer - nur Objekte, die auf
-    //           dieser Sequenz sichtbar sind (siehe PersistenceMode),
-    //           werden gezeichnet.
+    //           dieser Sequenz sichtbar sind (siehe PersistenceMode:
+    //           Frame/Persistent/BufferWide), werden gezeichnet. Gridlines
+    //           sind davon ausgenommen (siehe AnalysisStore::
+    //           allHorizontalLineIds()/allVerticalLineIds()) und immer
+    //           sichtbar, unabhaengig von sequence.
     // selection: aktueller Hover-/Auswahlzustand fuer die Einfaerbung;
     //            Default (leerer Zustand) faerbt alles normal.
     // gridlinePreview: fluechtiger Vorschauzustand waehrend des Platzierens
@@ -52,6 +55,15 @@ private:
                           const FrameViewport& viewport, HighlightState highlight);
     static void drawAngle(HDC targetDC, const AnalysisStore& store, const AnalysisAngle& angle,
                            const FrameViewport& viewport, HighlightState highlight);
+
+    // Gemeinsame Zeichenroutine fuer EIN Winkel-Geometrie-Set (Schenkel +
+    // Bogen + optionales Gradzahl-Label), in Fenster-Koordinaten. Wird
+    // sowohl fuer die aktuelle ("After"/live) als auch - gedimmt, siehe
+    // drawAngle() - fuer die eingefrorene "Before"-Geometrie genutzt, damit
+    // die eigentliche Bogen-/Winkel-Mathematik nicht dupliziert werden muss.
+    static void drawAngleGeometry(HDC targetDC, double vx, double vy, double ax, double ay,
+                                   double bx, double by, COLORREF legColor, COLORREF arcColor,
+                                   int penWidth, bool showLabel);
 
     // Gridlines laufen ueber die gesamte verfuegbare Videoflaeche (das
     // Viewport-Rechteck, nicht das ganze Fenster - respektiert damit

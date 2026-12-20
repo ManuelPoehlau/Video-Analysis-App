@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -9,6 +10,12 @@
 namespace rbe {
 
 enum class PlaybackMode { Live, Paused };
+
+// Richtung der Echtzeit-Wiedergabe (Pfeiltasten hoch/runter im Viewer).
+// Bewusst getrennt vom PlaybackMode: waehrend PlayingForward/Backward
+// bleibt mode() == Paused (kein Live-Ruecksprung), nur die Position
+// laeuft automatisch weiter.
+enum class PlayDirection { None, Forward, Backward };
 
 // Verwaltet die LESE-Position unabhaengig vom Schreib-Kopf der Engine.
 //
@@ -64,6 +71,52 @@ public:
     // Wie viele Frames liegen zwischen aktueller Position und Live (0 = an Live dran).
     uint64_t framesBehindLive() const noexcept;
 
+    // -----------------------------------------------------------
+    // Timeline-Anbindung (scrubbare Timeline im RingBuffer-Viewer)
+    // -----------------------------------------------------------
+
+    // Grenzen des aktuell verfuegbaren Bereichs - fuer die Timeline-Anzeige.
+    // Duenner Pass-Through zur Engine.
+    uint64_t oldestAvailableSequence() const noexcept;
+    uint64_t latestAvailableSequence() const noexcept;
+
+    // Aktuelle Position als Bruchteil des verfuegbaren Bereichs
+    // (0.0 = aeltester verfuegbarer Frame, 1.0 = neuester). Im Live-Modus
+    // folgt das automatisch dem Schreib-Kopf. Rein lesend, keine
+    // Seiteneffekte - fuer die Timeline-UI gedacht.
+    double positionFraction() const noexcept;
+
+    // Springt zu einem Bruchteil (0.0..1.0) des aktuell verfuegbaren
+    // Bereichs. Rechnet auf eine Sequence um und ruft seekToSequence()
+    // auf (inkl. automatischem Pause + Clamping). Fuer Timeline-Scrubbing
+    // per Maus gedacht.
+    void seekToFraction(double fraction);
+
+    // -----------------------------------------------------------
+    // Echtzeit-Wiedergabe (Pfeiltasten hoch/runter)
+    // -----------------------------------------------------------
+
+    // Startet Echtzeit-Wiedergabe ab der aktuellen Position in die
+    // angegebene Richtung. Pausiert den Puffer falls noch Live (wie
+    // step()/seekToSequence()). framesPerSecond ist die Rate, mit der die
+    // Sequence-Position gegen die reale Zeit vorrueckt - sollte in etwa
+    // der tatsaechlichen Aufnahme-FPS der Quelle entsprechen.
+    void startPlayback(PlayDirection direction, double framesPerSecond);
+
+    // Stoppt die Echtzeit-Wiedergabe, laesst die Position stehen wo sie ist.
+    void stopPlayback() noexcept;
+
+    PlayDirection playDirection() const noexcept {
+        return playDirection_.load(std::memory_order_acquire);
+    }
+
+    // Von der UI in regelmaessigen Abstaenden aufzurufen (z.B. WM_TIMER).
+    // Rueckt die Position entsprechend der seit dem letzten Aufruf
+    // vergangenen Realzeit vor. Kein Effekt, falls playDirection() ==
+    // None. Stoppt automatisch und klemmt auf den Rand, sobald das
+    // jeweilige Pufferende erreicht ist - kehrt NICHT zu Live zurueck.
+    void advancePlayback();
+
 private:
     uint64_t clampToAvailableRange(uint64_t sequence) const noexcept;
     uint64_t liveSequence() const noexcept;
@@ -72,6 +125,15 @@ private:
     std::atomic<PlaybackMode> mode_{PlaybackMode::Live};
     mutable std::atomic<uint64_t> currentSeq_{0};
     std::atomic<uint64_t> delayFrames_{0};
+
+    // Echtzeit-Wiedergabe-Zustand. frameAccumulator_/lastAdvanceTime_
+    // werden ausschliesslich von advancePlayback() angefasst, das laut
+    // Vertrag immer vom selben (UI-)Thread aufgerufen wird - daher kein
+    // Atomic noetig fuer diese beiden.
+    std::atomic<PlayDirection> playDirection_{PlayDirection::None};
+    std::atomic<double> playFps_{30.0};
+    double frameAccumulator_ = 0.0;
+    std::chrono::steady_clock::time_point lastAdvanceTime_{};
 };
 
 } // namespace rbe

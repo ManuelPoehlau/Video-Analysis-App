@@ -39,10 +39,17 @@
 //                        Moduswechsel
 //   L    -> zwischen den sechs Modi wechseln (Punkt -> Linie -> Winkel ->
 //           Auswahl -> Horizontale Gridline -> Vertikale Gridline -> ...)
-//   P    -> Persistenz-Modus fuer NEU erstellte Objekte umschalten
-//           (FRAME: nur auf Erstellungs-Frame sichtbar / PERSISTENT: ab
-//           Erstellung auf allen folgenden Frames sichtbar). Aendert NICHT
-//           bereits vorhandene Objekte.
+//   P    -> Persistenz-Modus fuer NEU erstellte Objekte umschalten, dreistufig:
+//           FRAME (nur auf Erstellungs-Frame sichtbar) -> PERSISTENT (ab
+//           Erstellung auf allen folgenden Frames sichtbar) -> BUFFER-WIDE
+//           (auf JEDER aktuell abspielbaren Sequenz sichtbar, auch VOR dem
+//           Erstellungsframe) -> zurueck zu FRAME. Aendert NICHT bereits
+//           vorhandene Objekte. Gilt NICHT fuer Gridlines - die sind immer
+//           zeitunabhaengig sichtbar, unabhaengig von diesem Schalter.
+//   E    -> Winkel editieren: bei genau einem ausgewaehlten Winkel (Modus
+//           "Auswahl") wird die aktuelle Geometrie als gedimmtes "Before"
+//           eingefroren, danach in den Punkt-Modus gewechselt, um die
+//           Punkte des Winkels (jetzt "After") frei zu verschieben
 //   Pfeil links/rechts -> simuliertes Frame vor/zurueck (simulierte Sequenz,
 //                         simulierte Test-FPS von 30 fuer die Zeitmessung)
 //   I    -> Zeitmessung: aktuelle Sequenz als Start markieren
@@ -206,10 +213,20 @@ void onPaint(HWND hwnd, AppState& state) {
     // klar lesbare Zeile (nicht nur ein Buchstabe), da sie festlegt, was
     // beim naechsten gesetzten Werkzeug passiert. Aendert NICHT die
     // Persistenz bereits vorhandener Objekte.
-    const wchar_t* persistenceText =
-        state.tool.persistenceMode() == analysis::PersistenceMode::Persistent
-            ? L"Persistence: PERSISTENT (bleibt ab Erstellung auf allen folgenden Frames sichtbar)"
-            : L"Persistence: FRAME (nur auf dem Erstellungs-Frame sichtbar)";
+    const wchar_t* persistenceText;
+    switch (state.tool.persistenceMode()) {
+        case analysis::PersistenceMode::Persistent:
+            persistenceText =
+                L"Persistence: PERSISTENT (bleibt ab Erstellung auf allen folgenden Frames sichtbar)";
+            break;
+        case analysis::PersistenceMode::BufferWide:
+            persistenceText =
+                L"Persistence: BUFFER-WIDE (auf jeder aktuell abspielbaren Sequenz sichtbar, auch davor)";
+            break;
+        default:
+            persistenceText = L"Persistence: FRAME (nur auf dem Erstellungs-Frame sichtbar)";
+            break;
+    }
 
     wchar_t persistenceLine[128];
     swprintf(persistenceLine, 128, L"%s (P zum Umschalten)", persistenceText);
@@ -234,13 +251,21 @@ void onPaint(HWND hwnd, AppState& state) {
         swprintf(timeLine, 192, L"Zeitmessung: I = Start markieren, O = Ende markieren");
     }
 
+    // Bearbeiten-Hinweis nur einblenden, wenn er auch tatsaechlich etwas
+    // bewirken wuerde (siehe AnalysisTool::beginEditSelectedAngle()) - sonst
+    // bleibt die Zeile leer, um die Ansicht nicht unnoetig zu ueberladen.
+    wchar_t editLine[96] = L"";
+    if (state.tool.selection().selectedAngleIds.size() == 1) {
+        swprintf(editLine, 96, L"E = Winkel editieren (Before/After-Vergleich)");
+    }
+
     SetBkMode(memDC, TRANSPARENT);
     SetTextColor(memDC, RGB(255, 255, 0));
 
     // Dunkler Balken hinter dem Statustext, damit er unabhaengig vom
     // Bildinhalt (auch auf komplett weissen/hellen Testbildern) lesbar
     // bleibt.
-    RECT statusBand = {0, 0, width, 62};
+    RECT statusBand = {0, 0, width, 80};
     HBRUSH statusBrush = CreateSolidBrush(RGB(20, 20, 20));
     FillRect(memDC, &statusBand, statusBrush);
     DeleteObject(statusBrush);
@@ -248,6 +273,9 @@ void onPaint(HWND hwnd, AppState& state) {
     TextOutW(memDC, 8, 8, sequenceLine, static_cast<int>(wcslen(sequenceLine)));
     TextOutW(memDC, 8, 26, persistenceLine, static_cast<int>(wcslen(persistenceLine)));
     TextOutW(memDC, 8, 44, timeLine, static_cast<int>(wcslen(timeLine)));
+    if (editLine[0] != L'\0') {
+        TextOutW(memDC, 8, 62, editLine, static_cast<int>(wcslen(editLine)));
+    }
 
     BitBlt(dc, 0, 0, width, height, memDC, 0, 0, SRCCOPY);
 
@@ -353,17 +381,35 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 return 0;
             }
 
-            // P schaltet den Persistenz-Modus fuer NEU erstellte Objekte um.
+            // P schaltet den Persistenz-Modus fuer NEU erstellte Objekte um
+            // (dreistufig: Frame -> Persistent -> BufferWide -> Frame).
             // Bereits vorhandene Objekte behalten ihren Modus unveraendert -
             // AnalysisTool::setPersistenceMode() aendert nur, was beim
             // naechsten addPoint/addLine/addAngle/addTimeMark verwendet wird.
             if (wParam == 'P') {
-                bool nowPersistent =
-                    state->tool.persistenceMode() != analysis::PersistenceMode::Persistent;
-                state->tool.setPersistenceMode(nowPersistent
-                                                    ? analysis::PersistenceMode::Persistent
-                                                    : analysis::PersistenceMode::Frame);
+                analysis::PersistenceMode next;
+                switch (state->tool.persistenceMode()) {
+                    case analysis::PersistenceMode::Frame:
+                        next = analysis::PersistenceMode::Persistent;
+                        break;
+                    case analysis::PersistenceMode::Persistent:
+                        next = analysis::PersistenceMode::BufferWide;
+                        break;
+                    default:
+                        next = analysis::PersistenceMode::Frame;
+                        break;
+                }
+                state->tool.setPersistenceMode(next);
                 InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+
+            // E beginnt das Editieren des aktuell (einzeln) ausgewaehlten
+            // Winkels - siehe AnalysisTool::beginEditSelectedAngle().
+            if (wParam == 'E') {
+                if (state->tool.beginEditSelectedAngle()) {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 return 0;
             }
 

@@ -8,6 +8,13 @@
 // Sichtbarkeits-/Persistenzlogik (siehe PersistenceMode in AnalysisTypes.h):
 //   Frame:      sequence == boundSequence (exakter Match)
 //   Persistent: boundSequence <= sequence (ab Erstellung sichtbar)
+//   BufferWide: immer sichtbar, unabhaengig von sequence/boundSequence
+//
+// Grid-/Referenzlinien (AnalysisHorizontalLine/AnalysisVerticalLine) nehmen
+// an dieser Persistenz-Logik gar nicht erst teil - sie sind strukturell
+// zeitunabhaengig (kein PersistenceMode-Feld) und werden ueber
+// allHorizontalLineIds()/allVerticalLineIds() abgefragt, nicht ueber ein
+// *ForSequence()-Pendant.
 //
 // Die *ForSequence()-Lookups sind bewusst ein einfacher linearer Scan statt
 // einer vorberechneten Sequenz->Ids-Index-Struktur: bei den hier erwarteten
@@ -118,21 +125,22 @@ public:
     //
     // Laufen ueber die gesamte verfuegbare Videoflaeche (siehe
     // AnalysisRenderer), brauchen daher nur eine einzelne Koordinate statt
-    // zweier Punkte. Gleiches CRUD-/Sichtbarkeitsmuster wie oben.
+    // zweier Punkte. Bewusst KEIN PersistenceMode-Parameter (siehe
+    // AnalysisTypes.h) - Gridlines sind strukturell zeitunabhaengig, daher
+    // liefern die Lookups unten immer ALLE vorhandenen Gridlines, ganz ohne
+    // Sequenzbezug.
 
-    ObjectId addHorizontalLine(SequenceNumber sequence, double y,
-                                PersistenceMode persistence = PersistenceMode::Frame);
+    ObjectId addHorizontalLine(SequenceNumber sequence, double y);
     AnalysisHorizontalLine* findHorizontalLine(ObjectId id);
     const AnalysisHorizontalLine* findHorizontalLine(ObjectId id) const;
     void removeHorizontalLine(ObjectId id);
-    std::vector<ObjectId> horizontalLinesForSequence(SequenceNumber sequence) const;
+    std::vector<ObjectId> allHorizontalLineIds() const;
 
-    ObjectId addVerticalLine(SequenceNumber sequence, double x,
-                              PersistenceMode persistence = PersistenceMode::Frame);
+    ObjectId addVerticalLine(SequenceNumber sequence, double x);
     AnalysisVerticalLine* findVerticalLine(ObjectId id);
     const AnalysisVerticalLine* findVerticalLine(ObjectId id) const;
     void removeVerticalLine(ObjectId id);
-    std::vector<ObjectId> verticalLinesForSequence(SequenceNumber sequence) const;
+    std::vector<ObjectId> allVerticalLineIds() const;
 
     // --- generisch --------------------------------------------------------
 

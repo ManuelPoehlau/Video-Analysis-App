@@ -68,6 +68,55 @@ private:
 
     void onPaint(HWND hwnd);
 
+    // ---------------------------------------------------------
+    // Timeline (scrubbarer RingBuffer-Bereich, KEINE Marker -
+    // Marker gehoeren ausschliesslich zum spaeteren MPV-Analyseplayer)
+    // ---------------------------------------------------------
+
+    // Zeichnet die Timeline-Leiste in das uebergebene Rechteck
+    // (Client-Koordinaten). dc ist derselbe Back-Buffer-DC wie fuer das
+    // Video, damit alles in einem BitBlt auf den Bildschirm kommt.
+    void drawTimeline(HDC dc, const RECT& timelineRect);
+
+    // Rechnet eine X-Position (Client-Koordinaten) innerhalb von
+    // lastTimelineRect_ in 0.0..1.0 um und scrubbt den PlaybackController
+    // dorthin. Kein Effekt, falls x ausserhalb des zuletzt gezeichneten
+    // Timeline-Rechtecks liegt (lastTimelineRect_ ist dann leer/0).
+    void scrubTimelineToX(int x);
+
+    // ---------------------------------------------------------
+    // Maus-Bedienleiste (ruft ausschliesslich vorhandene
+    // PlaybackController-Funktionen auf, siehe onToolbarButtonPressed())
+    // ---------------------------------------------------------
+
+    enum class ToolbarButton {
+        JumpToStart,
+        PlayBackward,
+        PlayForward,
+        FreezeStop,
+        JumpToEnd,
+        LiveFreezeToggle,
+        Count
+    };
+
+    // Zeichnet die Bedienleiste in das uebergebene Rechteck (Client-
+    // Koordinaten) und aktualisiert lastButtonRects_ fuer die
+    // nachfolgenden Maus-Hit-Tests.
+    void drawToolbar(HDC dc, const RECT& toolbarRect);
+
+    // Prueft, ob (x, y) auf einem der zuletzt gezeichneten Buttons liegt,
+    // und loest ggf. dessen Aktion aus. Gibt true zurueck, falls ein
+    // Button getroffen wurde (Aufrufer soll dann kein Analyse-Overlay-
+    // Event mehr auswerten).
+    bool handleToolbarClick(int x, int y);
+
+    // Zentrale Dispatch-Stelle: uebersetzt einen Button (oder Hotkey) in
+    // exakt den gleichen PlaybackController-Aufruf. Wird sowohl von
+    // handleToolbarClick() als auch von den entsprechenden Hotkey-Faellen
+    // in handleMessage() aufgerufen, damit Maus und Tastatur garantiert
+    // identisch reagieren.
+    void onToolbarButtonPressed(ToolbarButton button);
+
     void applyWindowMode(ViewerWindowMode mode);
     void applyAlwaysOnTop(bool enabled);
 
@@ -79,6 +128,51 @@ private:
 
     void releaseBackBuffer();
 
+    // ---------------------------------------------------------
+    // Phase 2 Layout-Prototyp: drei einklappbare Leisten unterhalb des
+    // Videos (Analyse / Playback / Status), siehe docs/viewer/
+    // VIEWER_ROADMAP.md. Reine Darstellungs-/Klapplogik - fuer den
+    // Playback-Inhalt werden ausschliesslich die bereits vorhandenen
+    // drawTimeline()/drawToolbar()-Funktionen wiederverwendet, keine neue
+    // Analyse- oder Playback-Logik.
+    // ---------------------------------------------------------
+
+    enum class ViewerBar {
+        Analysis,
+        Playback,
+        Status
+    };
+
+    // Zeichnet den immer sichtbaren Header (Titel + Auf-/Zuklapp-Pfeil)
+    // einer Leiste in das uebergebene Rechteck und merkt sich dessen
+    // Position fuer den nachfolgenden Klick-Hit-Test (siehe
+    // handleBarHeaderClick()).
+    void drawBarHeader(
+        HDC dc,
+        const RECT& rect,
+        ViewerBar bar,
+        const char* label,
+        bool expanded
+    );
+
+    // Zeichnet einen einfachen Platzhalter-Inhalt (nur Text, keine
+    // Interaktion) fuer die Analyse-/Status-Leiste. Bewusst ohne jede
+    // Analyse-/Playback-Logik - dient ausschliesslich dazu, den Layout-
+    // Prototypen sichtbar/testbar zu machen (siehe Auftrag: "Ziel dieses
+    // Schrittes ist ausschliesslich: Layout sichtbar testen koennen").
+    void drawPlaceholderContent(
+        HDC dc,
+        const RECT& rect,
+        const char* label
+    );
+
+    // Prueft, ob (x, y) auf einem der drei zuletzt gezeichneten Bar-
+    // Header liegt, und toggelt ggf. dessen Auf-/Zugeklappt-Zustand. Gibt
+    // true zurueck, falls ein Header getroffen wurde (Aufrufer soll dann
+    // keinen weiteren Klick - Toolbar/Timeline/Analyse-Overlay - mehr
+    // auswerten). Hat bewusst Vorrang vor allen anderen Klick-Zielen.
+    bool handleBarHeaderClick(int x, int y);
+
 private:
     PlaybackController& playback_;
 
@@ -89,6 +183,63 @@ private:
     static constexpr UINT kSetAlwaysOnTopMessage = WM_APP + 2;
 
     HWND hwnd_ = nullptr;
+
+    // Hoehe der Timeline-Leiste unterhalb des Videos, in Pixeln (Client-
+    // Koordinaten). Die Videoflaeche wird um diesen Betrag verkleinert.
+    static constexpr int kTimelineHeight = 28;
+
+    // Nominelle Framerate fuer die Echtzeit-Wiedergabe (Pfeiltasten
+    // hoch/runter). Sollte in etwa der tatsaechlichen Aufnahme-FPS der
+    // Quelle entsprechen - aktuell als fester Wert angenommen (siehe
+    // Projektnotizen: FPS in der Praxis auf 30 fixiert). Bei Bedarf spaeter
+    // durch einen tatsaechlichen Quellwert ersetzen (z.B. aus den
+    // Frame-Metadaten oder der RingBufferConfig).
+    static constexpr double kDefaultPlaybackFps = 30.0;
+
+    // true zwischen WM_LBUTTONDOWN und WM_LBUTTONUP, wenn der Klick in
+    // der Timeline-Leiste begonnen hat - laesst WM_MOUSEMOVE dann weiter
+    // scrubben, auch wenn die Maus kurzzeitig die Leiste verlaesst.
+    bool scrubbingTimeline_ = false;
+
+    // Zuletzt in onPaint()/drawTimeline() berechnetes Timeline-Rechteck
+    // (Client-Koordinaten), fuer die Maus-Hit-Tests in
+    // WM_LBUTTONDOWN/WM_MOUSEMOVE. Breite/Hoehe 0, solange noch nichts
+    // gezeichnet wurde.
+    RECT lastTimelineRect_{};
+
+    // Hoehe der Maus-Bedienleiste unterhalb der Timeline, in Pixeln.
+    static constexpr int kToolbarHeight = 34;
+
+    // Zuletzt in onPaint()/drawToolbar() berechnete Button-Rechtecke
+    // (Client-Koordinaten), Index = ToolbarButton. Breite/Hoehe 0 fuer
+    // Eintraege, solange noch nichts gezeichnet wurde.
+    RECT lastButtonRects_[static_cast<size_t>(ToolbarButton::Count)]{};
+
+    // ---------------------------------------------------------
+    // Phase 2 Layout-Prototyp: Bar-Zustand (Analyse/Playback/Status)
+    // ---------------------------------------------------------
+
+    // Hoehe des immer sichtbaren Bar-Headers (Titel + Auf-/Zuklapp-Pfeil).
+    static constexpr int kBarHeaderHeight = 22;
+
+    // Hoehe des Platzhalter-Inhalts der Analyse- bzw. Status-Leiste, wenn
+    // aufgeklappt. Die Playback-Leiste hat keinen eigenen Konstanten-Wert
+    // dafuer - ihr Inhalt ist die bestehende Timeline+Bedienleiste
+    // (kTimelineHeight + kToolbarHeight, siehe oben).
+    static constexpr int kAnalysisContentHeight = 34;
+    static constexpr int kStatusContentHeight = 24;
+
+    // Initial sind alle drei Leisten aufgeklappt (siehe Auftrag).
+    bool analysisBarExpanded_ = true;
+    bool playbackBarExpanded_ = true;
+    bool statusBarExpanded_ = true;
+
+    // Zuletzt in onPaint()/drawBarHeader() berechnete Header-Rechtecke
+    // (Client-Koordinaten), fuer den Klick-Hit-Test in
+    // handleBarHeaderClick(). Breite/Hoehe 0, solange nicht gezeichnet.
+    RECT lastAnalysisHeaderRect_{};
+    RECT lastPlaybackHeaderRect_{};
+    RECT lastStatusHeaderRect_{};
 
     std::atomic<ViewerWindowMode>
         requestedWindowMode_{ViewerWindowMode::Normal};
