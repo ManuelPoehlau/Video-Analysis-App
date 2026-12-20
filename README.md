@@ -8,10 +8,11 @@ framegenaue Analyse mit Zeichenwerkzeugen.
 
 | Ordner | Inhalt |
 |---|---|
-| `ScrcpyTrainer/` | AutoHotkey-v2-Oberfläche. Einstieg: `ScrcpyTrainer_V0_7_7.ahk` (bindet `Core/` und `UI/` ein). |
+| `ScrcpyTrainer/` | AutoHotkey-v2-Oberfläche. Einstieg: `ScrcpyTrainer_V0_7_8.ahk` (bindet `Core/` und `UI/` ein). |
 | `ringbuffer_engine/` | C++20-Kern: Ringpuffer, Wiedergabe, Live-Viewer und `rbe_capture_service` (Backend, das die AHK-Oberfläche per Named Pipe steuert). Details im eigenen README. |
 | `VideoCaptureSource/Capture/` | scrcpy-Stream über adb holen, H.264 mit FFmpeg dekodieren, Session als `session.mkv` mitschneiden. |
-| `analysis/` | Analyse-Overlay (Punkte, Linien, Winkel, Hilfslinien, Zeitmessung), wird in den Viewer eingebunden. |
+| `analysis/` | Analyse-Overlay (Punkte, Linien, Winkel, Hilfslinien, Zeitmessung), wird in den Viewer eingebunden. Logik-Test: `test_analysis_logic.cpp`. |
+| `docs/` | Viewer-Roadmap und älterer Projektstatus. |
 
 Die drei C++-Ordner müssen nebeneinander liegen; `ringbuffer_engine/CMakeLists.txt`
 findet die anderen beiden über `../analysis` und `../VideoCaptureSource/Capture`.
@@ -28,6 +29,11 @@ cmake --build .
 Kompilierte Programme, Build-Ordner und Session-Daten gehören nicht ins Repo
 (siehe `.gitignore`).
 
-## Roadmap
+## Roadmaps
 
-`ScrcpyTrainer/Docs/VideoAnalysisTool/VideoAnalysisTool_Roadmap.md`
+- Gesamt: `ScrcpyTrainer/Docs/VideoAnalysisTool/VideoAnalysisTool_Roadmap.md`
+- Live-Viewer: `docs/viewer/VIEWER_ROADMAP.md`
+
+## Branches
+
+Gearbeitet wird nur auf `main`.

@@ -4,14 +4,22 @@
 
 ; ============================================================
 ; Scrcpy Dart Trainer
-; Version 0.7.7
+; Version 0.7.8
 ;
 ; Änderungen:
-; - Marker-Doppelklick im Analyse-Modus springt zur berechneten
-;   Wurfposition im eingebetteten Player (session_scrub.mp4)
-; - session_scrub.mp4 bekommt Kapitelmarken an jeder Wurf-
-;   position eingebettet -> Player zeigt kleine Striche auf
-;   der Zeitleiste
+; - Analyse-Player: bidirektionale MPV-IPC (observe_property:
+;   time-pos, duration, pause, eof-reached)
+; - Timeline-Slider mit frei scrubbbarem exact-Seek,
+;   Zeitanzeige Position/Gesamtdauer
+; - Play/Pause-, Stop- und Fullscreen-Buttons (app-seitiger
+;   Fullscreen, Esc kehrt zurück), --osc=no
+; - Marker als klickbare Striche auf der Timeline
+; - Marker-Doppelklick springt per echtem Seek (kein loadfile)
+; - Session-Wechsel lädt session.mkv automatisch (pausiert)
+; - session_meta.ini wird beim STOP geschrieben (Delay, Buffer,
+;   ClipLength, Audio der Aufnahme)
+; - JumpToAdjacentMarker(+/-1) als Vorbereitung für
+;   nächster/vorheriger Marker
 ; ============================================================
 
 
@@ -88,6 +96,14 @@ global analysisClipText
 global analysisClipLV
 global analysisMarkerText
 global analysisMarkerLV
+global analysisExportBtn
+global analysisTimelineSlider
+global analysisPlayBtn
+global analysisStopBtn
+global analysisFullscreenBtn
+global analysisTimeText
+global trainingBtn
+global analysisBtn
 
 
 global sourceDDL
@@ -101,6 +117,7 @@ global orientationDDL
 global fullscreenCB
 global ontopCB
 global audioCB
+global recorderCB
 global startBtn
 global stopBtn
 global sessionMgrBtn

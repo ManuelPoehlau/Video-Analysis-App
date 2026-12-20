@@ -6,27 +6,20 @@ StartScrcpy(*)
 {
     global
 
-
     SaveSettings()
-
 
     CreateSessionFolder()
 
-
-
     currentDelay := Integer(delayEdit.Value)
-
     bufferSeconds := Integer(bufferEdit.Value)
-
     clipLength := Integer(clipLengthEdit.Value)
-
     audioEnabled := audioCB.Value
-
-
 
     markers := []
 
-
+    ; --------------------------------------------------------
+    ; Capture-Service sicherstellen
+    ; --------------------------------------------------------
 
     if !CaptureIpcEnsureServerRunning()
     {
@@ -38,15 +31,70 @@ StartScrcpy(*)
         return
     }
 
-    ; Quelle (Kamera/Display, Aufloesung, FPS) erst konfigurieren,
-    ; nachdem die Named Pipe bereitsteht.
-    config := BuildCaptureConfig()
+    ; --------------------------------------------------------
+    ; ADB-Gerät ermitteln
+    ;
+    ; 1. Bereits verbundenes USB- oder WLAN-Gerät verwenden
+    ; 2. Nur wenn kein Gerät vorhanden ist:
+    ;    Wireless-ADB über mDNS versuchen
+    ; --------------------------------------------------------
 
-    ; Aufnahme aktivieren: der Capture-Service schreibt den rohen H.264-
-    ; Stream ohne Re-Encoding in die session.mkv des Session-Ordners.
-    ; WICHTIG: recordPath darf Leerzeichen enthalten und muss deshalb der
-    ; LETZTE Parameter der CONFIGURE-Zeile sein (siehe capture_service.cpp).
-    config .= " record=1 recordPath=" recordFile
+    deviceSerial := ""
+
+    devices := CaptureAdbRun("devices")
+
+    for line in StrSplit(devices, "`n")
+    {
+        line := Trim(line)
+
+        if (
+            line != ""
+            && !InStr(line, "List of devices")
+        )
+        {
+            parts := StrSplit(
+                RegExReplace(line, "\s+", " "),
+                " "
+            )
+
+            if (
+                parts.Length >= 2
+                && parts[2] = "device"
+            )
+            {
+                deviceSerial := parts[1]
+                break
+            }
+        }
+    }
+
+    ; Kein bereits verbundenes Gerät:
+    ; Wireless-ADB automatisch versuchen.
+    if (deviceSerial = "")
+        deviceSerial := CaptureIpcEnsureWirelessAdb()
+
+    if (deviceSerial = "")
+    {
+        SoundBeep(400, 300)
+        TrayTip(
+            "ADB",
+            "Kein Smartphone ueber USB oder Wireless ADB gefunden."
+        )
+        return
+    }
+
+    ; --------------------------------------------------------
+    ; Quelle + ADB-Gerät konfigurieren
+    ; --------------------------------------------------------
+
+    config := BuildCaptureConfig(deviceSerial)
+
+    ; Aufnahme aktivieren.
+    ; recordPath muss der LETZTE Parameter sein.
+    if (recorderCB.Value)
+        config .= " record=1 recordPath=" recordFile
+    else
+        config .= " record=0"
 
     if !CaptureIpcConfigure(config)
     {
@@ -57,18 +105,24 @@ StartScrcpy(*)
         return
     }
 
+    ; --------------------------------------------------------
+    ; Capture starten
+    ; --------------------------------------------------------
+
     if !CaptureIpcStart()
     {
         SoundBeep(400, 300)
         TrayTip(
             "Capture-Start fehlgeschlagen",
-            "Siehe Capture-Service-Fenster für Details"
+            "Siehe Capture-Service-Fenster fuer Details"
         )
         return
     }
 
-    ; Der aktuelle Trainingsmodus verwendet die zuverlaessige 30-FPS-
-    ; Kamerquelle: Sekunden in Frames fuer den PlaybackController umrechnen.
+    ; --------------------------------------------------------
+    ; Delay
+    ; --------------------------------------------------------
+
     if !CaptureIpcSetDelayFrames(Max(0, currentDelay) * 30)
     {
         TrayTip(
@@ -77,13 +131,20 @@ StartScrcpy(*)
         )
     }
 
+    ; --------------------------------------------------------
+    ; Fenster
+    ; --------------------------------------------------------
 
+    CaptureIpcSetWindowMode(
+        fullscreenCB.Value ? "fullscreen" : "normal"
+    )
 
-    CaptureIpcSetWindowMode(fullscreenCB.Value ? "fullscreen" : "normal")
     CaptureIpcSetAlwaysOnTop(ontopCB.Value)
 
     recordStartTime := A_TickCount
 }
+
+
 ; =========================
 ; Session erstellen
 ; =========================
@@ -106,73 +167,57 @@ CreateSessionFolder()
         sessionFolder "\markers.txt"
 }
 
+
 ; =========================
 ; Capture-Konfiguration bauen
 ; =========================
-; Ersetzt das bisherige BuildArguments() (scrcpy.exe-Kommandozeile) durch
-; das CONFIGURE-Kommando fuer rbe_capture_service.exe.
-;
-; Bekannte Luecken gegenueber der alten scrcpy.exe-Anbindung (siehe
-; PROJEKTSTATUS.md, Option A) - bewusst vorerst NICHT uebernommen:
 
-;   - fullscreenCB, ontopCB (Fenstereigenschaften)
-;   - audioCB (--audio-source=mic - Audio ist im AdbTransport hart deaktiviert)
-;
-; Die Session-Aufnahme (session.mkv) laeuft inzwischen wieder: StartScrcpy()
-; haengt record=1 + recordPath an - der SessionRecorder im Capture-Service
-; muxt den H.264-Stream ohne Re-Encoding (praktisch keine CPU-Last).
-
-BuildCaptureConfig()
+BuildCaptureConfig(deviceSerial)
 {
     global
 
-
     args := ""
 
-
-
-    if(sourceDDL.Text = "Kamera")
+    if (sourceDDL.Text = "Kamera")
     {
-
         cameraMap := [
             0,
             2,
             1
         ]
 
-
         cameraID := cameraMap[cameraDDL.Value]
 
-
         args .= "source=camera "
+        args .= "deviceSerial=" deviceSerial " "
         args .= "cameraId=" cameraID " "
         args .= "cameraSize=" resolutionDDL.Text " "
 
-if (fpsDDL.Value = 1)
-    args .= "cameraFps=120"
-else if (fpsDDL.Value = 2)
-    args .= "cameraFps=60"
-else if (fpsDDL.Value = 3)
-    args .= "cameraFps=30"
-else
-    args .= "cameraFps=15"
-
+        if (fpsDDL.Value = 1)
+            args .= "cameraFps=120"
+        else if (fpsDDL.Value = 2)
+            args .= "cameraFps=60"
+        else if (fpsDDL.Value = 3)
+            args .= "cameraFps=30"
+        else
+            args .= "cameraFps=15"
     }
     else
     {
-        args .= "source=display"
+        args .= "source=display "
+        args .= "deviceSerial=" deviceSerial " "
     }
 
     if (orientationDDL.Text = "Portrait")
         args .= " captureOrientation=90"
 
-
     return args
 }
 
+
 ; =========================
 ; Stop
-; =========================
+; ========================= =========================
 
 ToggleFullscreenFromUi(*)
 {
@@ -191,11 +236,30 @@ ToggleAlwaysOnTopFromUi(*)
 StopScrcpy(*)
 {
     global recordStartTime
+    global sessionFolder
+    global currentDelay
+    global bufferSeconds
+    global clipLength
+    global audioEnabled
 
 
     ; STOP antwortet erst, wenn der Capture-Service die session.mkv
     ; finalisiert hat - danach darf sofort exportiert werden.
     CaptureIpcStop()
+
+
+    ; Aufnahme-Einstellungen in die Session schreiben, damit die
+    ; Analyse/der Export spaeter mit den damals gueltigen Werten
+    ; rechnet (nicht mit den aktuellen Regler-Werten).
+    if(sessionFolder != "" && recordStartTime != 0)
+    {
+        metaFile := sessionFolder "\session_meta.ini"
+
+        IniWrite(currentDelay, metaFile, "Meta", "Delay")
+        IniWrite(bufferSeconds, metaFile, "Meta", "Buffer")
+        IniWrite(clipLength, metaFile, "Meta", "ClipLength")
+        IniWrite(audioEnabled ? 1 : 0, metaFile, "Meta", "Audio")
+    }
 
 
 	recordStartTime := 0

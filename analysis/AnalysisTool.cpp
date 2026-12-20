@@ -126,7 +126,7 @@ ObjectId AnalysisTool::hitTestHorizontalLine(double frameY, const FrameViewport&
     ObjectId best = kInvalidObjectId;
     double bestDist = std::numeric_limits<double>::max();
 
-    for (ObjectId id : store_.horizontalLinesForSequence(currentSequence_)) {
+    for (ObjectId id : store_.allHorizontalLineIds()) {
         const AnalysisHorizontalLine* line = store_.findHorizontalLine(id);
         if (!line) {
             continue;
@@ -147,7 +147,7 @@ ObjectId AnalysisTool::hitTestVerticalLine(double frameX, const FrameViewport& v
     ObjectId best = kInvalidObjectId;
     double bestDist = std::numeric_limits<double>::max();
 
-    for (ObjectId id : store_.verticalLinesForSequence(currentSequence_)) {
+    for (ObjectId id : store_.allVerticalLineIds()) {
         const AnalysisVerticalLine* line = store_.findVerticalLine(id);
         if (!line) {
             continue;
@@ -464,10 +464,13 @@ void AnalysisTool::onMouseUp() {
     draggingPointId_ = kInvalidObjectId;
 
     if (gridlineDragActive_) {
+        // Kein persistenceMode_ hier - Gridlines sind strukturell
+        // zeitunabhaengig (siehe AnalysisTypes.h), der Persistenz-Modus im
+        // Tool betrifft sie gar nicht.
         if (mode_ == ToolMode::DrawingHorizontalGridline) {
-            store_.addHorizontalLine(currentSequence_, previewCoordinate_, persistenceMode_);
+            store_.addHorizontalLine(currentSequence_, previewCoordinate_);
         } else if (mode_ == ToolMode::DrawingVerticalGridline) {
-            store_.addVerticalLine(currentSequence_, previewCoordinate_, persistenceMode_);
+            store_.addVerticalLine(currentSequence_, previewCoordinate_);
         }
         gridlineDragActive_ = false;
     }
@@ -539,6 +542,44 @@ void AnalysisTool::deleteSelection() {
 
     selection_.clear();
     selection_.hovered = HoveredObject{};
+}
+
+bool AnalysisTool::beginEditSelectedAngle() {
+    if (selection_.selectedAngleIds.size() != 1) {
+        return false;
+    }
+
+    AnalysisAngle* angle = store_.findAngle(selection_.selectedAngleIds.front());
+    if (!angle) {
+        return false;
+    }
+
+    const AnalysisPoint* pointA = store_.findPoint(angle->pointAId);
+    const AnalysisPoint* vertex = store_.findPoint(angle->vertexId);
+    const AnalysisPoint* pointB = store_.findPoint(angle->pointBId);
+    if (!pointA || !vertex || !pointB) {
+        return false; // Referenzierter Punkt fehlt - Edit nicht sinnvoll moeglich.
+    }
+
+    // Aktuelle Geometrie als "Before" einfrieren (eingefrorene Koordinaten,
+    // kein Punkt-Bezug - siehe AnalysisAngle in AnalysisTypes.h). Ein
+    // evtl. vorher schon eingefrorener Stand wird bewusst ueberschrieben,
+    // es gibt nur eine Vergleichsebene, keine Historie.
+    angle->hasPreviousVersion = true;
+    angle->previousPointAX = pointA->x;
+    angle->previousPointAY = pointA->y;
+    angle->previousVertexX = vertex->x;
+    angle->previousVertexY = vertex->y;
+    angle->previousPointBX = pointB->x;
+    angle->previousPointBY = pointB->y;
+
+    // In den Punkt-Modus wechseln, damit die vorhandene Drag-Logik direkt
+    // zum Verschieben von pointAId/vertexId/pointBId (jetzt "After")
+    // genutzt werden kann - keine neue Editier-Mechanik noetig. setMode()
+    // leert dabei auch die Auswahl, wie bei jedem Moduswechsel ueblich.
+    setMode(ToolMode::PlacingPoint);
+
+    return true;
 }
 
 } // namespace analysis

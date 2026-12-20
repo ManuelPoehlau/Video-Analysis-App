@@ -43,12 +43,24 @@ enum class AnalysisObjectType {
 //               AnalysisTimeMark: sequenceB).
 //   Persistent: sichtbar ab boundSequence (bzw. sequenceB) und auf allen
 //               spaeteren Sequenzen, bis das Objekt geloescht wird.
+//   BufferWide: sichtbar auf JEDER aktuell abspielbaren Sequenz, auch auf
+//               Sequenzen VOR boundSequence (z.B. eine Ellbogenhoehen-Linie
+//               bei Wurf 2 gezeichnet, aber auch bei Wurf 1 sichtbar, wenn
+//               dorthin zurueckgescrubbt wird). Braucht dafuer keine
+//               Kenntnis der tatsaechlichen Ringbuffer-Grenzen: eine
+//               Sequenz, fuer die ueberhaupt ein Frame angezeigt wird, ist
+//               per Definition bereits eine gueltige, aktuell verfuegbare
+//               Sequenz - "immer sichtbar" ist daher fuer diesen Modus
+//               gleichbedeutend mit "ueber den gesamten aktuell
+//               verfuegbaren Ringbuffer sichtbar", ganz ohne Kopplung an
+//               PlaybackController/RingBufferEngine.
 //
 // Bewusst (noch) keine zeitbasierte Dauer und kein Tracking - nur diese
-// zwei framebasierten Modi.
+// drei framebasierten Modi.
 enum class PersistenceMode {
     Frame,
     Persistent,
+    BufferWide,
 };
 
 // Ein einzelner, frei setzbarer/verschiebbarer Messpunkt.
@@ -81,6 +93,14 @@ struct AnalysisLine {
 // Winkel am mittleren Punkt (vertex), aufgespannt durch die beiden
 // Schenkel vertex->pointA und vertex->pointB. Persistenz ebenso unabhaengig
 // von den referenzierten Punkten (siehe AnalysisLine oben).
+//
+// Before/After-Vergleich beim Editieren (siehe AnalysisTool::
+// beginEditSelectedAngle()): bewusst OHNE zweite Winkelverwaltung geloest -
+// die "vorherige" Geometrie wird direkt hier als eingefrorene Koordinaten
+// gespeichert (kein Bezug auf lebende Punkte, damit sich die BEFORE-Ansicht
+// nicht mitbewegt, wenn die aktuellen Punkte pointAId/vertexId/pointBId
+// danach weiter verschoben werden). hasPreviousVersion = false bedeutet:
+// normaler, noch nie editierter Winkel, kein Vergleich vorhanden.
 struct AnalysisAngle {
     ObjectId id = kInvalidObjectId;
     SequenceNumber boundSequence = 0;
@@ -88,6 +108,14 @@ struct AnalysisAngle {
     ObjectId pointAId = kInvalidObjectId;
     ObjectId vertexId = kInvalidObjectId;
     ObjectId pointBId = kInvalidObjectId;
+
+    bool hasPreviousVersion = false;
+    double previousPointAX = 0.0;
+    double previousPointAY = 0.0;
+    double previousVertexX = 0.0;
+    double previousVertexY = 0.0;
+    double previousPointBX = 0.0;
+    double previousPointBY = 0.0;
 };
 
 // Zeitmessung zwischen zwei Sequenznummern. Braucht keine Punkte.
@@ -108,17 +136,23 @@ struct AnalysisTimeMark {
 // verfuegbare Videoflaeche laeuft (nicht nur ein begrenztes Segment wie
 // AnalysisLine). Braucht daher nur eine einzelne Koordinate statt zweier
 // Punkte - x/y in Frame-Pixelkoordinaten, wie ueberall sonst im Datenmodell.
+//
+// Gridlines sind bewusst GRUNDSAETZLICH zeitunabhaengig (kein
+// PersistenceMode-Feld) - einmal gesetzt, sind sie auf jeder Playback-
+// Position sichtbar, solange sie nicht geloescht werden. boundSequence
+// bleibt als reine Erstellungs-Information erhalten (z.B. fuer eine
+// spaetere Anzeige "erstellt bei Sequenz X"), hat aber keinen Einfluss auf
+// die Sichtbarkeit - siehe AnalysisStore::allHorizontalLineIds()/
+// allVerticalLineIds().
 struct AnalysisHorizontalLine {
     ObjectId id = kInvalidObjectId;
     SequenceNumber boundSequence = 0;
-    PersistenceMode persistence = PersistenceMode::Frame;
     double y = 0.0; // Frame-Pixelkoordinate
 };
 
 struct AnalysisVerticalLine {
     ObjectId id = kInvalidObjectId;
     SequenceNumber boundSequence = 0;
-    PersistenceMode persistence = PersistenceMode::Frame;
     double x = 0.0; // Frame-Pixelkoordinate
 };
 

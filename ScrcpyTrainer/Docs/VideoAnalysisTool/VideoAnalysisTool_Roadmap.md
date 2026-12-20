@@ -30,11 +30,11 @@ Alle Funktionen sollen speziell auf den Trainingsalltag eines Dartspielers abges
 
 # Stand (Dezember 2026)
 
-- Aktuelle Oberfläche: `ScrcpyTrainer_V0_7_7.ahk`
+- Aktuelle Oberfläche: `ScrcpyTrainer_V0_7_8.ahk` (Analyse-Player mit Timeline, klickbaren Markern, Play/Pause/Stop, Fullscreen)
 - Livebild kommt nicht mehr aus `scrcpy.exe`, sondern aus dem eigenen C++-Dienst
   `rbe_capture_service` (Ringpuffer, Delay, Pause/Einzelbild, Zeichenwerkzeuge,
   Aufnahme als `session.mkv` ohne Neukodierung). Die AHK-Oberfläche steuert ihn per Named Pipe.
-- Offen: PR #2 (Analyse-Player mit Timeline und Markern, V0.7.8), noch nicht unter Windows getestet.
+- Live-Viewer: aufklappbare Steuerleisten, Hochkant-Ausrichtung korrigiert (Details in `docs/viewer/VIEWER_ROADMAP.md`)
 
 ---
 
