@@ -10,6 +10,9 @@ ShowTrainingMode(*)
     global delayEdit
     global bufferEdit
     global clipLengthEdit
+    global delayLabel
+    global bufferLabel
+    global clipLengthLabel
     global orientationDDL
     global fullscreenCB
     global ontopCB
@@ -34,6 +37,9 @@ ShowTrainingMode(*)
     delayEdit.Visible := true
     bufferEdit.Visible := true
     clipLengthEdit.Visible := true
+    delayLabel.Visible := true
+    bufferLabel.Visible := true
+    clipLengthLabel.Visible := true
     orientationDDL.Visible := true
     fullscreenCB.Visible := true
     ontopCB.Visible := true
@@ -61,6 +67,9 @@ ShowAnalysisMode(*)
     global delayEdit
     global bufferEdit
     global clipLengthEdit
+    global delayLabel
+    global bufferLabel
+    global clipLengthLabel
     global orientationDDL
     global fullscreenCB
     global ontopCB
@@ -82,6 +91,9 @@ ShowAnalysisMode(*)
     delayEdit.Visible := false
     bufferEdit.Visible := false
     clipLengthEdit.Visible := false
+    delayLabel.Visible := false
+    bufferLabel.Visible := false
+    clipLengthLabel.Visible := false
     orientationDDL.Visible := false
     fullscreenCB.Visible := false
     ontopCB.Visible := false
