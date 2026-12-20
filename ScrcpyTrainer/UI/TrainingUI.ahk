@@ -57,16 +57,31 @@ delayEdit := myGui.AddEdit(
     "5"
 )
 
+delayLabel := myGui.AddText(
+    "x125 y283 w170",
+    "Verzögerung (s)"
+)
+
 
 bufferEdit := myGui.AddEdit(
     "x20 y330 w100",
     "3"
 )
 
+bufferLabel := myGui.AddText(
+    "x125 y333 w170",
+    "Vorlauf vor Marker (s)"
+)
+
 
 clipLengthEdit := myGui.AddEdit(
     "x20 y380 w100",
     "20"
+)
+
+clipLengthLabel := myGui.AddText(
+    "x125 y383 w170",
+    "Cliplänge (s)"
 )
 
 

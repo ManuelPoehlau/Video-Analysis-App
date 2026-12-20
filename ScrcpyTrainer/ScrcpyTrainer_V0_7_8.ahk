@@ -113,6 +113,9 @@ global fpsDDL
 global delayEdit
 global bufferEdit
 global clipLengthEdit
+global delayLabel
+global bufferLabel
+global clipLengthLabel
 global orientationDDL
 global fullscreenCB
 global ontopCB
