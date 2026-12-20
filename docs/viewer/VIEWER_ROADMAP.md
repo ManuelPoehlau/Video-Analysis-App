@@ -379,10 +379,10 @@ Diese Funktionen können in späteren Phasen ergänzt werden.
 ## Phase 2 – Viewer v2 UX
 
 - [x] UX-Konzept definiert
-- [ ] Analyse-Leiste implementieren/überarbeiten
+- [x] Analyse-Leiste implementieren/überarbeiten
 - [ ] Playback Controlbar v1 → v2
 - [ ] Status-Leiste implementieren
-- [ ] `NONE` als Navigationsmodus sichtbar machen
+- [x] `NONE` als Navigationsmodus sichtbar machen (Button + Hotkey L; Scrubbing folgt separat)
 - [ ] Video-Scrubbing implementieren
 - [ ] drei Leisten unabhängig ein-/ausklappbar machen
 
@@ -429,6 +429,9 @@ Diese Entscheidungen gelten als Grundlage für die weitere Viewer-Entwicklung un
 - `Frame`, `Persistent` und `BufferWide` bleiben drei getrennte Persistenzmodi.
 - Winkel Before/After ist bereits funktional vorhanden und wird primär UX-seitig verbessert.
 - Die konkrete Platzierung der Leisten wird in Phase 2 nicht frei konfigurierbar gemacht.
+- Werkzeug-Buttons tragen Textlabels statt Symbolen (● ━ ∠ ⌖), weil die Standard-GUI-Schrift unter Windows nicht alle Symbole sicher darstellt.
+- Die Persistenz-Auswahl ist ein Button mit Popup-Menü (Frame/Persistent/BufferWide), kein echtes Windows-Dropdown-Control, damit die Leiste komplett selbst gezeichnet bleibt.
+- Startwerkzeug bleibt vorerst `Punkt`. Sobald das Video-Scrubbing fertig ist, soll der Viewer in `NONE` starten.
 
 ---
 

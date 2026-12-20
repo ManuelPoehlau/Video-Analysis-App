@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <iostream>
 #include <utility>
 #include <vector>
@@ -808,43 +809,28 @@ LRESULT VideoViewer::handleMessage(
 
 
                 // =================================================
-                // L: Analyse-Werkzeug wechseln
-                // (Punkt setzen/verschieben -> Linie -> Winkel -> Auswahl ->
-                // Horizontale Gridline -> Vertikale Gridline -> ...)
+                // L: Analyse-Werkzeug wechseln, in derselben Reihenfolge
+                // wie die Buttons der Analyse-Leiste (Navigation -> Punkt
+                // -> Linie -> Winkel -> Auswahl -> Horizontale Linie ->
+                // Vertikale Linie -> Navigation ...).
                 // =================================================
 
                 case 'L':
                 {
-                    analysis::ToolMode next;
+                    size_t current = 0;
 
-                    switch (analysisTool_.mode())
+                    for (size_t i = 0; i < kAnalysisToolCount; ++i)
                     {
-                        case analysis::ToolMode::PlacingPoint:
-                            next = analysis::ToolMode::DrawingLine;
+                        if (kAnalysisToolOrder[i] == analysisTool_.mode())
+                        {
+                            current = i;
                             break;
-
-                        case analysis::ToolMode::DrawingLine:
-                            next = analysis::ToolMode::MeasuringAngle;
-                            break;
-
-                        case analysis::ToolMode::MeasuringAngle:
-                            next = analysis::ToolMode::Selecting;
-                            break;
-
-                        case analysis::ToolMode::Selecting:
-                            next = analysis::ToolMode::DrawingHorizontalGridline;
-                            break;
-
-                        case analysis::ToolMode::DrawingHorizontalGridline:
-                            next = analysis::ToolMode::DrawingVerticalGridline;
-                            break;
-
-                        default:
-                            next = analysis::ToolMode::PlacingPoint;
-                            break;
+                        }
                     }
 
-                    analysisTool_.setMode(next);
+                    selectAnalysisTool(
+                        kAnalysisToolOrder[(current + 1) % kAnalysisToolCount]
+                    );
 
                     InvalidateRect(
                         hwnd,
@@ -991,6 +977,18 @@ LRESULT VideoViewer::handleMessage(
             // haben Vorrang vor allem anderen - inkl. Bedienleiste,
             // Timeline und Analyse-Overlay.
             if (handleBarHeaderClick(mouseX, mouseY))
+            {
+                InvalidateRect(
+                    hwnd,
+                    nullptr,
+                    FALSE
+                );
+
+                return 0;
+            }
+
+            // Analyse-Leiste (Werkzeug-Buttons, Persistenz-Auswahl).
+            if (handleAnalysisBarClick(hwnd, mouseX, mouseY))
             {
                 InvalidateRect(
                     hwnd,
@@ -1326,6 +1324,10 @@ void VideoViewer::onPaint(
 
             case analysis::ToolMode::DrawingVerticalGridline:
                 toolStr = "Vert. Gridline";
+                break;
+
+            case analysis::ToolMode::None:
+                toolStr = "Navigation";
                 break;
 
             default:
@@ -1794,16 +1796,20 @@ int result =
                 headerRect.bottom + contentH
             };
 
-            drawPlaceholderContent(
+            drawAnalysisBar(
                 drawDc,
-                contentRect,
-                "Analyse-Werkzeuge (Platzhalter - folgt in Phase 2)"
+                contentRect
             );
+        }
+        else
+        {
+            lastAnalysisContentRect_ = RECT{0, 0, 0, 0};
         }
     }
     else
     {
         lastAnalysisHeaderRect_ = RECT{0, 0, 0, 0};
+        lastAnalysisContentRect_ = RECT{0, 0, 0, 0};
     }
 
     barY += analysisBarH;
@@ -2159,6 +2165,321 @@ bool VideoViewer::handleBarHeaderClick(
     }
 
     return false;
+}
+
+
+namespace {
+
+const wchar_t* analysisToolLabel(analysis::ToolMode mode)
+{
+    switch (mode)
+    {
+        case analysis::ToolMode::None:
+            return L"Navigation";
+
+        case analysis::ToolMode::PlacingPoint:
+            return L"Punkt";
+
+        case analysis::ToolMode::DrawingLine:
+            return L"Linie";
+
+        case analysis::ToolMode::MeasuringAngle:
+            return L"Winkel";
+
+        case analysis::ToolMode::Selecting:
+            return L"Auswahl";
+
+        case analysis::ToolMode::DrawingHorizontalGridline:
+            return L"Horiz. Linie";
+
+        case analysis::ToolMode::DrawingVerticalGridline:
+            return L"Vert. Linie";
+    }
+
+    return L"";
+}
+
+
+const wchar_t* persistenceLabel(analysis::PersistenceMode mode)
+{
+    switch (mode)
+    {
+        case analysis::PersistenceMode::Frame:
+            return L"Frame";
+
+        case analysis::PersistenceMode::Persistent:
+            return L"Persistent";
+
+        case analysis::PersistenceMode::BufferWide:
+            return L"BufferWide";
+    }
+
+    return L"";
+}
+
+
+bool rectContains(const RECT& r, int x, int y)
+{
+    return r.right > r.left &&
+        x >= r.left && x < r.right &&
+        y >= r.top && y < r.bottom;
+}
+
+
+void fillRectColor(HDC dc, const RECT& rect, COLORREF color)
+{
+    HBRUSH brush = CreateSolidBrush(color);
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+}
+
+} // namespace
+
+
+void VideoViewer::drawAnalysisBar(
+    HDC dc,
+    const RECT& rect)
+{
+    lastAnalysisContentRect_ = rect;
+
+    for (auto& r : lastAnalysisToolRects_)
+    {
+        r = RECT{0, 0, 0, 0};
+    }
+
+    lastPersistenceRect_ = RECT{0, 0, 0, 0};
+
+    // Gleicher Hintergrund wie die uebrigen Leisten-Inhalte.
+    fillRectColor(dc, rect, RGB(32, 32, 32));
+
+    const int margin = 4;
+    const int gap = 4;
+    // Zusaetzlicher Abstand zwischen "Navigation" (kein Analysewerkzeug)
+    // und den eigentlichen Werkzeugen, damit NONE optisch abgesetzt ist.
+    const int navGap = 12;
+    const int persistenceWidth = 160;
+    const int maxToolWidth = 90;
+
+    const int top = rect.top + 3;
+    const int bottom = rect.bottom - 3;
+
+    if (bottom <= top)
+        return;
+
+    const int totalWidth = rect.right - rect.left;
+
+    // Persistenz-Auswahl rechtsbuendig - wird bei sehr schmalen Fenstern
+    // weggelassen, damit die Werkzeug-Buttons Vorrang haben.
+    bool showPersistence =
+        totalWidth >= persistenceWidth + 2 * margin + 7 * 40;
+
+    int toolsRight =
+        rect.right - margin -
+        (showPersistence ? persistenceWidth + 2 * gap : 0);
+
+    int availableForTools =
+        toolsRight - (rect.left + margin) -
+        static_cast<int>(kAnalysisToolCount - 1) * gap -
+        (navGap - gap);
+
+    if (availableForTools <= 0)
+        return;
+
+    int toolWidth =
+        std::min(
+            maxToolWidth,
+            availableForTools / static_cast<int>(kAnalysisToolCount)
+        );
+
+    HFONT font =
+        static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+    HGDIOBJ oldFont =
+        SelectObject(dc, font);
+
+    SetBkMode(dc, TRANSPARENT);
+
+    int x = rect.left + margin;
+
+    for (size_t i = 0; i < kAnalysisToolCount; ++i)
+    {
+        analysis::ToolMode mode = kAnalysisToolOrder[i];
+        bool active = (analysisTool_.mode() == mode);
+
+        RECT buttonRect{x, top, x + toolWidth, bottom};
+        lastAnalysisToolRects_[i] = buttonRect;
+
+        // Aktives Werkzeug: kraeftige Akzentfarbe + weisse Schrift, damit
+        // es "immer eindeutig markiert" ist (Roadmap Abschnitt 2).
+        fillRectColor(
+            dc,
+            buttonRect,
+            active ? RGB(0, 120, 215) : RGB(55, 55, 55)
+        );
+
+        SetTextColor(
+            dc,
+            active ? RGB(255, 255, 255) : RGB(210, 210, 210)
+        );
+
+        RECT textRect = buttonRect;
+
+        DrawTextW(
+            dc,
+            analysisToolLabel(mode),
+            -1,
+            &textRect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS
+        );
+
+        x += toolWidth + (i == 0 ? navGap : gap);
+    }
+
+    if (showPersistence)
+    {
+        RECT persistRect{
+            rect.right - margin - persistenceWidth,
+            top,
+            rect.right - margin,
+            bottom
+        };
+
+        lastPersistenceRect_ = persistRect;
+
+        fillRectColor(dc, persistRect, RGB(55, 55, 55));
+
+        wchar_t buf[64];
+
+        std::swprintf(
+            buf,
+            sizeof(buf) / sizeof(buf[0]),
+            L"Persistenz: %ls  \u25BC",
+            persistenceLabel(analysisTool_.persistenceMode())
+        );
+
+        SetTextColor(dc, RGB(230, 230, 230));
+
+        RECT textRect = persistRect;
+
+        DrawTextW(
+            dc,
+            buf,
+            -1,
+            &textRect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS
+        );
+    }
+
+    SelectObject(dc, oldFont);
+}
+
+
+bool VideoViewer::handleAnalysisBarClick(
+    HWND hwnd,
+    int x,
+    int y)
+{
+    if (!rectContains(lastAnalysisContentRect_, x, y))
+        return false;
+
+    for (size_t i = 0; i < kAnalysisToolCount; ++i)
+    {
+        if (rectContains(lastAnalysisToolRects_[i], x, y))
+        {
+            selectAnalysisTool(kAnalysisToolOrder[i]);
+            return true;
+        }
+    }
+
+    if (rectContains(lastPersistenceRect_, x, y))
+    {
+        showPersistenceMenu(hwnd);
+        return true;
+    }
+
+    // Klick in die Leiste, aber neben die Buttons: verschlucken.
+    return true;
+}
+
+
+void VideoViewer::selectAnalysisTool(
+    analysis::ToolMode mode)
+{
+    // setMode() verwirft eine unfertige Aktion (Linien-Start, Winkel-
+    // Stufe, Gridline-Drag) - unveraendert wie beim bisherigen L-Hotkey.
+    analysisTool_.setMode(mode);
+}
+
+
+void VideoViewer::showPersistenceMenu(
+    HWND hwnd)
+{
+    enum : UINT {
+        kCmdFrame = 1,
+        kCmdPersistent,
+        kCmdBufferWide
+    };
+
+    HMENU menu = CreatePopupMenu();
+
+    if (!menu)
+        return;
+
+    analysis::PersistenceMode current =
+        analysisTool_.persistenceMode();
+
+    auto addItem = [&](UINT id, analysis::PersistenceMode mode)
+    {
+        AppendMenuW(
+            menu,
+            MF_STRING | (current == mode ? MF_CHECKED : MF_UNCHECKED),
+            id,
+            persistenceLabel(mode)
+        );
+    };
+
+    addItem(kCmdFrame, analysis::PersistenceMode::Frame);
+    addItem(kCmdPersistent, analysis::PersistenceMode::Persistent);
+    addItem(kCmdBufferWide, analysis::PersistenceMode::BufferWide);
+
+    POINT pt{
+        lastPersistenceRect_.left,
+        lastPersistenceRect_.bottom
+    };
+
+    ClientToScreen(hwnd, &pt);
+
+    UINT cmd = static_cast<UINT>(
+        TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_LEFTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            nullptr
+        )
+    );
+
+    DestroyMenu(menu);
+
+    switch (cmd)
+    {
+        case kCmdFrame:
+            analysisTool_.setPersistenceMode(analysis::PersistenceMode::Frame);
+            break;
+
+        case kCmdPersistent:
+            analysisTool_.setPersistenceMode(analysis::PersistenceMode::Persistent);
+            break;
+
+        case kCmdBufferWide:
+            analysisTool_.setPersistenceMode(analysis::PersistenceMode::BufferWide);
+            break;
+
+        default:
+            break; // Menue ohne Auswahl geschlossen
+    }
 }
 
 

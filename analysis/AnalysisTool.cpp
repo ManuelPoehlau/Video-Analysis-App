@@ -283,6 +283,13 @@ void AnalysisTool::onMouseDown(double windowX, double windowY, const FrameViewpo
         return;
     }
 
+    if (mode_ == ToolMode::None) {
+        // Navigationsmodus (siehe docs/viewer/VIEWER_ROADMAP.md): ein
+        // normaler Linksklick hat hier keine Analysefunktion. Vorher fiel
+        // None faelschlich in onMouseDownPlacingPoint() durch.
+        return;
+    }
+
     if (mode_ == ToolMode::DrawingLine) {
         onMouseDownDrawingLine(frameX, frameY, viewport);
         return;
