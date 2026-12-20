@@ -19,6 +19,10 @@ findet die anderen beiden über `../analysis` und `../VideoCaptureSource/Capture
 
 ## Bauen (MSYS2 UCRT64)
 
+Am einfachsten per Doppelklick auf `ringbuffer_engine/build_ringbuffer.bat`: konfiguriert mit CMake/Ninja und baut `rbe_capture_service.exe` nach `ringbuffer_engine/build/` (braucht MSYS2 unter `C:\msys64`).
+
+Oder von Hand:
+
 ```bash
 cd ringbuffer_engine
 mkdir build && cd build
