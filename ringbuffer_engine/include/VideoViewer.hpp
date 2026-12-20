@@ -173,6 +173,48 @@ private:
     // auswerten). Hat bewusst Vorrang vor allen anderen Klick-Zielen.
     bool handleBarHeaderClick(int x, int y);
 
+    // ---------------------------------------------------------
+    // Analyse-Leiste (siehe docs/viewer/VIEWER_ROADMAP.md, Abschnitt 2+3):
+    // Werkzeug-Buttons (Navigation/NONE + sechs Analysewerkzeuge) und
+    // Persistenz-Auswahl fuer neu erstellte Objekte. Reine UI-Schicht -
+    // ruft ausschliesslich vorhandene AnalysisTool-Funktionen auf
+    // (setMode()/setPersistenceMode()), keine neue Analyse-Logik.
+    // ---------------------------------------------------------
+
+    // Reihenfolge = Reihenfolge der Buttons von links nach rechts und
+    // Zyklus-Reihenfolge des Hotkeys L.
+    static constexpr analysis::ToolMode kAnalysisToolOrder[] = {
+        analysis::ToolMode::None,
+        analysis::ToolMode::PlacingPoint,
+        analysis::ToolMode::DrawingLine,
+        analysis::ToolMode::MeasuringAngle,
+        analysis::ToolMode::Selecting,
+        analysis::ToolMode::DrawingHorizontalGridline,
+        analysis::ToolMode::DrawingVerticalGridline,
+    };
+
+    static constexpr size_t kAnalysisToolCount =
+        sizeof(kAnalysisToolOrder) / sizeof(kAnalysisToolOrder[0]);
+
+    // Zeichnet den Inhalt der Analyse-Leiste und merkt sich die Button-
+    // Rechtecke fuer handleAnalysisBarClick().
+    void drawAnalysisBar(HDC dc, const RECT& rect);
+
+    // Prueft, ob (x, y) im zuletzt gezeichneten Inhalt der Analyse-Leiste
+    // liegt. Treffer auf einen Werkzeug-Button waehlt das Werkzeug, Treffer
+    // auf die Persistenz-Auswahl oeffnet deren Menue. Gibt true zurueck,
+    // sobald der Klick irgendwo in der Leiste lag (auch zwischen den
+    // Buttons) - er darf dann NICHT als Analyse-Klick ins Bild durchfallen.
+    bool handleAnalysisBarClick(HWND hwnd, int x, int y);
+
+    // Gemeinsamer Einstieg fuer Button-Klick, Hotkey L und Ziffern-Hotkeys,
+    // damit Maus und Tastatur garantiert identisch reagieren.
+    void selectAnalysisTool(analysis::ToolMode mode);
+
+    // Oeffnet direkt unter der Persistenz-Auswahl ein Popup-Menue mit
+    // Frame/Persistent/BufferWide (aktueller Modus mit Haken).
+    void showPersistenceMenu(HWND hwnd);
+
 private:
     PlaybackController& playback_;
 
@@ -240,6 +282,13 @@ private:
     RECT lastAnalysisHeaderRect_{};
     RECT lastPlaybackHeaderRect_{};
     RECT lastStatusHeaderRect_{};
+
+    // Zuletzt in drawAnalysisBar() berechnete Rechtecke (Client-
+    // Koordinaten). Breite/Hoehe 0, solange die Leiste zugeklappt bzw.
+    // noch nicht gezeichnet ist.
+    RECT lastAnalysisContentRect_{};
+    RECT lastAnalysisToolRects_[kAnalysisToolCount]{};
+    RECT lastPersistenceRect_{};
 
     std::atomic<ViewerWindowMode>
         requestedWindowMode_{ViewerWindowMode::Normal};
