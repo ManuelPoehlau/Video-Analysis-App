@@ -208,8 +208,19 @@ BuildCaptureConfig(deviceSerial)
         args .= "deviceSerial=" deviceSerial " "
     }
 
-    if (orientationDDL.Text = "Portrait")
-        args .= " captureOrientation=90"
+    ; Drehung immer mitschicken: Der Capture-Service merkt sich den letzten
+    ; Wert, sonst bliebe nach "Portrait" auch "Landscape" gedreht.
+    ; Bei der Bildschirmspiegelung liefert das Handy das Bild bereits aufrecht.
+    captureOrientation := 0
+
+    if (sourceDDL.Text = "Kamera")
+        captureOrientation := CaptureCameraRotation(
+            deviceSerial,
+            cameraID,
+            orientationDDL.Text = "Portrait"
+        )
+
+    args .= " captureOrientation=" captureOrientation
 
     return args
 }

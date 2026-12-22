@@ -277,6 +277,83 @@ CaptureAdbWifiStatus()
 
 
 ; ============================================================
+; Kamera-Drehung
+;
+; Jeder Kamerasensor ist anders im Handy verbaut (typisch:
+; Rueckkameras 90 Grad, Frontkamera 270 Grad). Android kennt den
+; Winkel pro Kamera, deshalb wird er dort abgefragt statt fest
+; eingetragen.
+; ============================================================
+
+; Liefert die noetige Drehung im Uhrzeigersinn: 0, 90, 180 oder 270.
+CaptureCameraRotation(deviceSerial, cameraId, portrait)
+{
+    sensor := CaptureCameraSensorInfo(deviceSerial, cameraId)
+
+    ; Portrait: Der Sensorwinkel ist genau die noetige Drehung.
+    if (portrait)
+        return sensor.orientation
+
+    ; Landscape: Das Handy liegt um 90 Grad gegen den Uhrzeigersinn
+    ; gedreht (Oberkante links, aufs Display geschaut). Die Frontkamera
+    ; blickt in die Gegenrichtung, dort wirkt die Drehung umgekehrt.
+    return Mod(sensor.orientation + (sensor.front ? 90 : 270), 360)
+}
+
+
+; Liest Einbauwinkel und Blickrichtung einer Kamera vom Handy.
+CaptureCameraSensorInfo(deviceSerial, cameraId)
+{
+    static cache := Map()
+
+    key := deviceSerial "|" cameraId
+
+    if cache.Has(key)
+        return cache[key]
+
+    output := CaptureAdbRun(
+        "-s " deviceSerial
+        . ' shell "dumpsys media.camera | grep'
+        . ' -e Camera.HAL.device -e Facing: -e Orientation:"'
+    )
+
+    ; Erwartetes Format:
+    ;
+    ; == Camera HAL device device@3.7/internal/0 (v3.7) static information: ==
+    ;     Facing: Back
+    ;     Orientation: 90
+    ;
+    currentId := ""
+    front := false
+
+    for line in StrSplit(output, "`n", "`r")
+    {
+        if RegExMatch(line, "Camera HAL device \S*/(\S+) \(", &match)
+        {
+            currentId := match[1]
+            front := false
+        }
+        else if (currentId != String(cameraId))
+            continue
+        else if RegExMatch(line, "^\s*Facing: (\w+)", &match)
+            front := (match[1] = "Front")
+        else if RegExMatch(line, "^\s*Orientation: (0|90|180|270)\s*$", &match)
+        {
+            cache[key] := {orientation: Integer(match[1]), front: front}
+
+            return cache[key]
+        }
+    }
+
+    ; Nicht lesbar: uebliche Einbauwinkel annehmen (Kamera 1 = Frontkamera).
+    ; Nicht im Cache, damit der naechste Start es erneut versucht.
+    isFront := (cameraId = 1)
+
+    return {orientation: isFront ? 270 : 90, front: isFront}
+}
+
+
+; ============================================================
 ; Named Pipe
 ; ============================================================
 
